@@ -1,11 +1,11 @@
 # Solana SDK library for Go
 
-[![GoDoc](https://pkg.go.dev/badge/github.com/gagliardetto/solana-go?status.svg)](https://pkg.go.dev/github.com/gagliardetto/solana-go?tab=doc)
-[![GitHub tag (latest SemVer pre-release)](https://img.shields.io/github/v/tag/gagliardetto/solana-go?include_prereleases&label=release-tag)](https://github.com/gagliardetto/solana-go/releases)
-[![Build Status](https://github.com/gagliardetto/solana-go/workflows/tests/badge.svg?branch=main)](https://github.com/gagliardetto/solana-go/actions?query=branch%3Amain)
-[![Lint Status](https://github.com/gagliardetto/solana-go/workflows/lint/badge.svg?branch=main)](https://github.com/gagliardetto/solana-go/actions?query=branch%3Amain+workflow%3Alint)
-[![TODOs](https://badgen.net/https/api.tickgit.com/badgen/github.com/gagliardetto/solana-go/main)](https://www.tickgit.com/browse?repo=github.com/gagliardetto/solana-go&branch=main)
-[![Go Report Card](https://goreportcard.com/badge/github.com/gagliardetto/solana-go)](https://goreportcard.com/report/github.com/gagliardetto/solana-go)
+[![GoDoc](https://pkg.go.dev/badge/github.com/solana-foundation/solana-go/v2?status.svg)](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2?tab=doc)
+[![GitHub tag (latest SemVer pre-release)](https://img.shields.io/github/v/tag/gagliardetto/solana-go?include_prereleases&label=release-tag)](https://github.com/solana-foundation/solana-go/v2/releases)
+[![Build Status](https://github.com/solana-foundation/solana-go/v2/workflows/tests/badge.svg?branch=main)](https://github.com/solana-foundation/solana-go/v2/actions?query=branch%3Amain)
+[![Lint Status](https://github.com/solana-foundation/solana-go/v2/workflows/lint/badge.svg?branch=main)](https://github.com/solana-foundation/solana-go/v2/actions?query=branch%3Amain+workflow%3Alint)
+[![TODOs](https://badgen.net/https/api.tickgit.com/badgen/github.com/solana-foundation/solana-go/v2/main)](https://www.tickgit.com/browse?repo=github.com/solana-foundation/solana-go/v2&branch=main)
+[![Go Report Card](https://goreportcard.com/badge/github.com/solana-foundation/solana-go/v2)](https://goreportcard.com/report/github.com/solana-foundation/solana-go/v2)
 
 Go library to interface with Solana JSON RPC and WebSocket interfaces.
 
@@ -102,7 +102,7 @@ The RPC and WS client implementation is based on the [Solana RPC API documentati
 
 ```bash
 $ cd my-project
-$ go get github.com/gagliardetto/solana-go@latest
+$ go get github.com/solana-foundation/solana-go/v2@latest
 ```
 
 > Looking for v2? See [About v2](#about-v2).
@@ -136,7 +136,7 @@ fmt.Println(tx.String())
 
 ## SendAndConfirmTransaction
 
-The `github.com/gagliardetto/solana-go/rpc/sendAndConfirmTransaction` package sends a transaction and waits until it reaches a commitment level, or until it can no longer land (for a complete example: [see here](#transfer-sol-from-one-wallet-to-another-wallet)). It is built on the `confirmation` package, a port of `@solana/transaction-confirmation` from the [Solana Kit](https://github.com/anza-xyz/kit).
+The `github.com/solana-foundation/solana-go/v2/rpc/sendAndConfirmTransaction` package sends a transaction and waits until it reaches a commitment level, or until it can no longer land (for a complete example: [see here](#transfer-sol-from-one-wallet-to-another-wallet)). It is built on the `confirmation` package, a port of `@solana/transaction-confirmation` from the [Solana Kit](https://github.com/anza-xyz/kit).
 
 A transaction that uses a recent blockhash expires once the block height passes the `LastValidBlockHeight` that `GetLatestBlockhash` returns with the blockhash:
 
@@ -215,9 +215,9 @@ import (
 	"time"
 
 	"github.com/davecgh/go-spew/spew"
-	"github.com/gagliardetto/solana-go"
-	lookup "github.com/gagliardetto/solana-go/programs/address-lookup-table"
-	"github.com/gagliardetto/solana-go/rpc"
+	"github.com/solana-foundation/solana-go/v2"
+	lookup "github.com/solana-foundation/solana-go/v2/programs/address-lookup-table"
+	"github.com/solana-foundation/solana-go/v2/rpc"
 	"golang.org/x/time/rate"
 )
 
@@ -328,9 +328,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/programs/system"
-	"github.com/gagliardetto/solana-go/rpc"
+	"github.com/solana-foundation/solana-go/v2"
+	"github.com/solana-foundation/solana-go/v2/programs/system"
+	"github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 func main() {
@@ -475,10 +475,10 @@ import (
 
   "github.com/davecgh/go-spew/spew"
   bin "github.com/gagliardetto/binary"
-  "github.com/gagliardetto/solana-go"
-  "github.com/gagliardetto/solana-go/programs/system"
-  "github.com/gagliardetto/solana-go/rpc"
-  "github.com/gagliardetto/solana-go/text"
+  "github.com/solana-foundation/solana-go/v2"
+  "github.com/solana-foundation/solana-go/v2/programs/system"
+  "github.com/solana-foundation/solana-go/v2/rpc"
+  "github.com/solana-foundation/solana-go/v2/text"
 )
 
 func main() {
@@ -574,8 +574,8 @@ func decodeSystemTransfer(tx *solana.Transaction) {
     // database/sql drivers:
     //
     //     import (
-    //         _ "github.com/gagliardetto/solana-go/programs/system"
-    //         _ "github.com/gagliardetto/solana-go/programs/token"
+    //         _ "github.com/solana-foundation/solana-go/v2/programs/system"
+    //         _ "github.com/solana-foundation/solana-go/v2/programs/token"
     //         // ...add more as needed
     //     )
     //
@@ -624,10 +624,10 @@ import (
   "context"
   "fmt"
 
-  "github.com/gagliardetto/solana-go"
-  "github.com/gagliardetto/solana-go/introspection"
-  "github.com/gagliardetto/solana-go/programs/token"
-  "github.com/gagliardetto/solana-go/rpc"
+  "github.com/solana-foundation/solana-go/v2"
+  "github.com/solana-foundation/solana-go/v2/introspection"
+  "github.com/solana-foundation/solana-go/v2/programs/token"
+  "github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 func main() {
@@ -737,7 +737,7 @@ import (
 
   "golang.org/x/time/rate"
   "github.com/davecgh/go-spew/spew"
-  "github.com/gagliardetto/solana-go/rpc"
+  "github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 func main() {
@@ -768,7 +768,7 @@ import (
 
   "golang.org/x/time/rate"
   "github.com/davecgh/go-spew/spew"
-  "github.com/gagliardetto/solana-go/rpc"
+  "github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 func main() {
@@ -816,8 +816,8 @@ import (
   "net/http"
   "time"
 
-  "github.com/gagliardetto/solana-go/rpc"
-  "github.com/gagliardetto/solana-go/rpc/jsonrpc"
+  "github.com/solana-foundation/solana-go/v2/rpc"
+  "github.com/solana-foundation/solana-go/v2/rpc/jsonrpc"
 )
 
 func NewHTTPTransport(
@@ -884,8 +884,8 @@ import (
   "context"
   "fmt"
 
-  "github.com/gagliardetto/solana-go"
-  "github.com/gagliardetto/solana-go/rpc"
+  "github.com/solana-foundation/solana-go/v2"
+  "github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 func main() {
@@ -990,12 +990,12 @@ import (
   "os"
 
   "github.com/davecgh/go-spew/spew"
-  "github.com/gagliardetto/solana-go"
-  "github.com/gagliardetto/solana-go/programs/system"
-  "github.com/gagliardetto/solana-go/rpc"
-  confirm "github.com/gagliardetto/solana-go/rpc/sendAndConfirmTransaction"
-  "github.com/gagliardetto/solana-go/rpc/ws"
-  "github.com/gagliardetto/solana-go/text"
+  "github.com/solana-foundation/solana-go/v2"
+  "github.com/solana-foundation/solana-go/v2/programs/system"
+  "github.com/solana-foundation/solana-go/v2/rpc"
+  confirm "github.com/solana-foundation/solana-go/v2/rpc/sendAndConfirmTransaction"
+  "github.com/solana-foundation/solana-go/v2/rpc/ws"
+  "github.com/solana-foundation/solana-go/v2/text"
 )
 
 func main() {
@@ -1109,14 +1109,14 @@ func main() {
 
 All RPC methods from the [Solana JSON RPC API](https://solana.com/docs/rpc) are supported.
 Each method has a testable example in [`rpc/example_test.go`](rpc/example_test.go) that is rendered on
-[pkg.go.dev](https://pkg.go.dev/github.com/gagliardetto/solana-go/rpc#pkg-examples).
+[pkg.go.dev](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2/rpc#pkg-examples).
 
 
 ## WebSocket Subscriptions
 
 All WebSocket subscriptions from the [Solana WebSocket API](https://solana.com/docs/rpc/websocket) are supported.
 Each subscription has a testable example in [`rpc/ws/example_test.go`](rpc/ws/example_test.go) that is rendered on
-[pkg.go.dev](https://pkg.go.dev/github.com/gagliardetto/solana-go/rpc/ws#pkg-examples).
+[pkg.go.dev](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2/rpc/ws#pkg-examples).
 
 
 ## About v2

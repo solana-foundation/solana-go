@@ -23,7 +23,7 @@ import (
 
 	stdjson "github.com/goccy/go-json"
 
-	"github.com/gagliardetto/solana-go"
+	"github.com/solana-foundation/solana-go/v2"
 )
 
 type SimulateTransactionResponse struct {
