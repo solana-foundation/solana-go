@@ -19,7 +19,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gagliardetto/solana-go/rpc"
+	"github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 // TimeoutFunc returns an error once the time to wait for commitment elapsed.

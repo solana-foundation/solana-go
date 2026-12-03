@@ -18,9 +18,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/rpc"
-	"github.com/gagliardetto/solana-go/rpc/ws"
+	"github.com/solana-foundation/solana-go/v2"
+	"github.com/solana-foundation/solana-go/v2/rpc"
+	"github.com/solana-foundation/solana-go/v2/rpc/ws"
 )
 
 // RecentSignatureConfirmationFunc returns nil once the transaction with the
@@ -73,11 +73,11 @@ func recentSignatureConfirmation(
 				if err != nil {
 					return err
 				}
-				if res.ReceivedSignature {
+				if res.Value.IsReceived || res.Value.Processed == nil {
 					continue
 				}
-				if res.Value.Err != nil {
-					return &TransactionError{Signature: signature, Err: res.Value.Err}
+				if res.Value.Processed.Err != nil {
+					return &TransactionError{Signature: signature, Err: res.Value.Processed.Err}
 				}
 				return nil
 			}

@@ -11,8 +11,8 @@ import (
 	stdjson "github.com/goccy/go-json"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/rpc"
+	"github.com/solana-foundation/solana-go/v2"
+	"github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 // The cases follow kit's confirmation-strategy-nonce-test.ts.

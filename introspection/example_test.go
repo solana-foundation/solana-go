@@ -17,9 +17,9 @@ package introspection_test
 import (
 	"fmt"
 
-	"github.com/gagliardetto/solana-go/introspection"
-	"github.com/gagliardetto/solana-go/programs/token"
-	"github.com/gagliardetto/solana-go/rpc"
+	"github.com/solana-foundation/solana-go/v2/introspection"
+	"github.com/solana-foundation/solana-go/v2/programs/token"
+	"github.com/solana-foundation/solana-go/v2/rpc"
 )
 
 // loadResult reads a saved getTransaction result. In a program, it comes from

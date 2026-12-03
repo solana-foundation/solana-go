@@ -16,11 +16,11 @@ import (
 	stdjson "github.com/goccy/go-json"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/confirmation"
-	"github.com/gagliardetto/solana-go/programs/system"
-	"github.com/gagliardetto/solana-go/rpc"
-	"github.com/gagliardetto/solana-go/rpc/jsonrpc"
+	"github.com/solana-foundation/solana-go/v2"
+	"github.com/solana-foundation/solana-go/v2/confirmation"
+	"github.com/solana-foundation/solana-go/v2/programs/system"
+	"github.com/solana-foundation/solana-go/v2/rpc"
+	"github.com/solana-foundation/solana-go/v2/rpc/jsonrpc"
 )
 
 // The cases follow kit's send-transaction-internal-test.ts,
