@@ -18,8 +18,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gagliardetto/solana-go"
 	stdjson "github.com/goccy/go-json"
+	"github.com/solana-foundation/solana-go/v2"
 )
 
 var (

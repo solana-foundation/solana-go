@@ -18,8 +18,8 @@ import (
 	"context"
 	"math/bits"
 
-	"github.com/gagliardetto/solana-go/rpc"
-	"github.com/gagliardetto/solana-go/rpc/ws"
+	"github.com/solana-foundation/solana-go/v2/rpc"
+	"github.com/solana-foundation/solana-go/v2/rpc/ws"
 )
 
 // BlockHeightExceedanceFunc returns a *BlockHeightExceededError once the

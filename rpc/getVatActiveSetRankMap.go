@@ -19,7 +19,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gagliardetto/solana-go"
+	"github.com/solana-foundation/solana-go/v2"
 )
 
 // GetVatActiveSetRankMapOpts holds the optional parameters of GetVatActiveSetRankMap.

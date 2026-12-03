@@ -19,9 +19,9 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/rpc"
-	"github.com/gagliardetto/solana-go/rpc/ws"
+	"github.com/solana-foundation/solana-go/v2"
+	"github.com/solana-foundation/solana-go/v2/rpc"
+	"github.com/solana-foundation/solana-go/v2/rpc/ws"
 )
 
 // NonceInvalidationFunc returns an *InvalidNonceError once nonceAccount holds
