@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.27.0](https://github.com/solana-foundation/solana-go/compare/v1.26.0...v1.27.0) (2026-12-03)
+
+
+### Features
+
+* add CLAUDE.md and agent skills for AI-assisted development ([#528](https://github.com/solana-foundation/solana-go/issues/528)) ([d31a56b](https://github.com/solana-foundation/solana-go/commit/d31a56b7dc82658bfa66157c112e906f9de990a3))
+* **confirmation:** add lifetime-aware transaction confirmation ([#526](https://github.com/solana-foundation/solana-go/issues/526)) ([3739688](https://github.com/solana-foundation/solana-go/commit/3739688ead0b7d46fc55ff528c0d6dd443b9b0d5))
+* **introspection:** add transaction introspection package ([#523](https://github.com/solana-foundation/solana-go/issues/523)) ([0987418](https://github.com/solana-foundation/solana-go/commit/098741868128ef93ad973cfc0d5b2e14fc5c675b))
+* **rpc:** add GetAccountInfoMaybe for optional account lookups ([#473](https://github.com/solana-foundation/solana-go/issues/473)) ([73d47f7](https://github.com/solana-foundation/solana-go/commit/73d47f743ddbe43e0f2350227946d6a7fa93975c))
+* **rpc:** add GetVatActiveSetRankMap ([#536](https://github.com/solana-foundation/solana-go/issues/536)) ([4eb976a](https://github.com/solana-foundation/solana-go/commit/4eb976ac0ab83c92dc3931003c3c2a068c7fbf07))
+* **rpc:** export jsonrpc.UseFixedID ([#527](https://github.com/solana-foundation/solana-go/issues/527)) ([11d49eb](https://github.com/solana-foundation/solana-go/commit/11d49eb88a140dc1c802d9f1f0e76ed449ab0493))
+* **rpc:** expose separate block rewards for stakers ([#534](https://github.com/solana-foundation/solana-go/issues/534)) ([42ef597](https://github.com/solana-foundation/solana-go/commit/42ef59701c6776d02b5b8c5b2bb8c288f53ce9ea))
+* **token:** add p-token (SIMD-0266) and missing SPL Token instructions ([#366](https://github.com/solana-foundation/solana-go/issues/366)) ([205ec59](https://github.com/solana-foundation/solana-go/commit/205ec59d924c2690d9c44c4e87e2dff9494c960d))
+* **transaction:** allow caller-supplied v1 sanitize limits (SIMD-0596) ([#517](https://github.com/solana-foundation/solana-go/issues/517)) ([a004d99](https://github.com/solana-foundation/solana-go/commit/a004d9960e36ab794ed545ead4625607ea47bae3))
+* **ws:** add WaitSubscribed and fix subscriptions that share a server id ([#525](https://github.com/solana-foundation/solana-go/issues/525)) ([046446c](https://github.com/solana-foundation/solana-go/commit/046446cd7eaaf0e6a832bd8e3703175b0a875e6c))
+
+
+### Bug Fixes
+
+* **jsonrpc:** match integer ids by value in RPCResponses.GetByID ([#532](https://github.com/solana-foundation/solana-go/issues/532)) ([e111e96](https://github.com/solana-foundation/solana-go/commit/e111e96509fe4fb5c8e8a676a9ff5544d48f2169))
+* **message:** honor resolved lookups in checkPreconditions ([#522](https://github.com/solana-foundation/solana-go/issues/522)) ([5fac633](https://github.com/solana-foundation/solana-go/commit/5fac63395336192351c1b32da05923d302901ac6))
+* **token-2022:** send num_token_accounts in WithdrawWithheldTokensFromAccounts ([#518](https://github.com/solana-foundation/solana-go/issues/518)) ([a68eab8](https://github.com/solana-foundation/solana-go/commit/a68eab811312482beb29446a3ecc757decbe78bd))
+* **transaction:** keep read-only signers after merged writable signers ([#519](https://github.com/solana-foundation/solana-go/issues/519)) ([043fe6b](https://github.com/solana-foundation/solana-go/commit/043fe6b569a78f48188173862cdbf87f755cb116))
+* **vote:** bound decoded counts against remaining data ([#529](https://github.com/solana-foundation/solana-go/issues/529)) ([a2ac93d](https://github.com/solana-foundation/solana-go/commit/a2ac93d4a69e252fd81c9283fc8741645e508f40))
+* **ws:** return ErrNullResult for notifications without a result ([#531](https://github.com/solana-foundation/solana-go/issues/531)) ([5754d6e](https://github.com/solana-foundation/solana-go/commit/5754d6e9611d6cc62a8950636aab38bb4a3a3ee4))
+
 ## [1.26.0](https://github.com/solana-foundation/solana-go/compare/v1.25.0...v1.26.0) (2026-10-28)
 
 
