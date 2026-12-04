@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.1](https://github.com/solana-foundation/solana-go/compare/v1.27.0...v1.27.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** bump klauspost/compress to v1.20.2 (GO-2026-6865) ([#538](https://github.com/solana-foundation/solana-go/issues/538)) ([577fe29](https://github.com/solana-foundation/solana-go/commit/577fe29b6b233c289957e0ae2f27f66f80a4115b))
+
 ## [1.27.0](https://github.com/solana-foundation/solana-go/compare/v1.26.0...v1.27.0) (2026-12-03)
 
 
