@@ -3,6 +3,7 @@ package base58
 import (
 	"encoding/binary"
 	"errors"
+	"math/bits"
 	"unsafe"
 )
 
@@ -55,40 +56,67 @@ func Decode(encoded string) ([]byte, error) {
 		return make([]byte, zeros), nil
 	}
 
-	// Upper bound on byte count of the non-leading-zero portion:
-	// ceil(n * log(58)/log(256)) ~ n * 0.7322. Use 733/1000 + 1 for safety.
-	size := ((len(encoded)-zeros)*733)/1000 + 1
-	work := make([]byte, size)
+	return decodeVariable(encoded, zeros)
+}
 
-	for i := zeros; i < len(encoded); i++ {
-		c := encoded[i]
-		if c < '1' || c > 'z' {
-			return nil, ErrInvalidChar
+// decodeChunk is the number of digits folded per step: 58^10 < 2^64.
+const decodeChunk = 10
+
+var pow58 = func() (p [decodeChunk + 1]uint64) {
+	p[0] = 1
+	for i := 1; i < len(p); i++ {
+		p[i] = p[i-1] * 58
+	}
+	return p
+}()
+
+// decodeVariable decodes encoded[zeros:] into little-endian 64-bit limbs,
+// folding decodeChunk digits per multiply-add step. encoded[zeros] must not
+// be '1'.
+func decodeVariable(encoded string, zeros int) ([]byte, error) {
+	digits := encoded[zeros:]
+
+	// Decoded size is at most n * log(58)/log(256) ~ n * 0.7322 bytes.
+	limbs := make([]uint64, 0, len(digits)*733/8000+1)
+
+	for i := 0; i < len(digits); i += decodeChunk {
+		chunk := digits[i:min(i+decodeChunk, len(digits))]
+		var carry uint64
+		for j := 0; j < len(chunk); j++ {
+			c := chunk[j]
+			if c < '1' || c > 'z' {
+				return nil, ErrInvalidChar
+			}
+			digit := base58Inverse[c-'1']
+			if digit == base58InvalidDigit {
+				return nil, ErrInvalidChar
+			}
+			carry = carry*58 + uint64(digit)
 		}
-		digit := base58Inverse[c-'1']
-		if digit == base58InvalidDigit {
-			return nil, ErrInvalidChar
-		}
-		// work = work * 58 + digit, treating work as a big-endian bigint.
-		carry := uint32(digit)
-		for j := len(work) - 1; j >= 0; j-- {
-			cur := uint32(work[j])*58 + carry
-			work[j] = byte(cur)
-			carry = cur >> 8
+		// limbs = limbs*mul + carry. carry < mul, so hi+c can't overflow.
+		mul := pow58[len(chunk)]
+		for j, limb := range limbs {
+			hi, lo := bits.Mul64(limb, mul)
+			lo, c := bits.Add64(lo, carry, 0)
+			limbs[j] = lo
+			carry = hi + c
 		}
 		if carry != 0 {
-			return nil, ErrValueTooLarge
+			limbs = append(limbs, carry)
 		}
 	}
 
+	out := make([]byte, zeros+len(limbs)*8)
+	for j, limb := range limbs {
+		binary.BigEndian.PutUint64(out[len(out)-(j+1)*8:], limb)
+	}
+	// Strip leading zero bytes of the top limb.
 	skip := 0
-	for skip < len(work) && work[skip] == 0 {
+	for skip < 8 && out[zeros+skip] == 0 {
 		skip++
 	}
-
-	out := make([]byte, zeros+len(work)-skip)
-	copy(out[zeros:], work[skip:])
-	return out, nil
+	n := copy(out[zeros:], out[zeros+skip:])
+	return out[:zeros+n], nil
 }
 
 // Decode32 decodes a base58 string into a 32-byte array.
