@@ -4,6 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math/big"
+	mrand "math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -259,6 +262,80 @@ func TestDecode_InvalidChars_Variable(t *testing.T) {
 	for _, in := range []string{"0", "O", "I", "l", "abc!", "abc 123", "\x00"} {
 		_, err := Decode(in)
 		assert.Error(t, err, "expected error for %q", in)
+	}
+}
+
+func decodeBigInt(s string) ([]byte, bool) {
+	zeros := 0
+	for zeros < len(s) && s[zeros] == '1' {
+		zeros++
+	}
+	v, b58 := new(big.Int), big.NewInt(58)
+	for i := zeros; i < len(s); i++ {
+		d := strings.IndexByte(string(base58Chars[:]), s[i])
+		if d < 0 {
+			return nil, false
+		}
+		v.Mul(v, b58).Add(v, big.NewInt(int64(d)))
+	}
+	return append(make([]byte, zeros), v.Bytes()...), true
+}
+
+func randomBase58(r *mrand.Rand, zeros, n int) string {
+	b := make([]byte, zeros+n)
+	for i := range b {
+		if i < zeros {
+			b[i] = '1'
+		} else {
+			b[i] = base58Chars[r.IntN(len(base58Chars))]
+		}
+	}
+	return string(b)
+}
+
+func TestDecode_Variable_MatchesBigInt(t *testing.T) {
+	r := mrand.New(mrand.NewPCG(1, 2))
+	// Chunk boundaries, fast-path lengths, and a 10 KiB value.
+	lengths := []int{1, 2, 9, 10, 11, 19, 20, 21, 32, 44, 64, 88, 100, 1000, 10240 * 138 / 100}
+	for n := 1; n <= 300; n++ {
+		lengths = append(lengths, n)
+	}
+	for _, n := range lengths {
+		for _, zeros := range []int{0, 1, 3} {
+			s := randomBase58(r, zeros, n)
+			want, ok := decodeBigInt(s)
+			require.True(t, ok)
+			got, err := Decode(s)
+			require.NoError(t, err, "len=%d zeros=%d", n, zeros)
+			require.Equal(t, want, got, "len=%d zeros=%d %s", n, zeros, s)
+		}
+	}
+}
+
+func TestDecode_Variable_InvalidCharAnyPosition(t *testing.T) {
+	r := mrand.New(mrand.NewPCG(3, 4))
+	s := []byte(randomBase58(r, 0, 105))
+	for i := range s {
+		orig := s[i]
+		s[i] = '0'
+		_, err := Decode(string(s))
+		require.ErrorIs(t, err, ErrInvalidChar, "pos=%d", i)
+		s[i] = orig
+	}
+}
+
+func BenchmarkBase58_Decode_Variable_Large(b *testing.B) {
+	// Inner instruction data can reach 10 KiB.
+	for _, n := range []int{128, 1024, 10240} {
+		src := make([]byte, n)
+		rand.Read(src)
+		s := Encode(src)
+		b.Run(fmt.Sprintf("len=%d", n), func(b *testing.B) {
+			b.SetBytes(int64(n))
+			for b.Loop() {
+				Decode(s)
+			}
+		})
 	}
 }
 
