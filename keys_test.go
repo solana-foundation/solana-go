@@ -824,7 +824,7 @@ func TestSigner_ClampingBitEdgeCases(t *testing.T) {
 	var sawLowBits, sawHighBit, sawBit6Clear bool
 	payload := []byte("solana-go pre-validated signer clamping check")
 
-	for i := uint64(1); i < 10_000 && !(sawLowBits && sawHighBit && sawBit6Clear); i++ {
+	for i := uint64(1); i < 10_000 && (!sawLowBits || !sawHighBit || !sawBit6Clear); i++ {
 		var seed [ed25519.SeedSize]byte
 		binary.LittleEndian.PutUint64(seed[:8], i)
 		digest := sha512.Sum512(seed[:])
@@ -939,20 +939,28 @@ func TestSigner_ConcurrentSignNoRace(t *testing.T) {
 	wg.Wait()
 }
 
+var (
+	benchSigSink    Signature
+	benchPubKeySink PublicKey
+)
+
 func BenchmarkPrivateKey_Sign(b *testing.B) {
 	priv := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
 	msg := make([]byte, 256)
 	for i := range msg {
 		msg[i] = byte(i)
 	}
+	var sig Signature
+	var err error
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := priv.Sign(msg)
+		sig, err = priv.Sign(msg)
 		if err != nil {
 			b.Fatal(err)
 		}
 	}
+	benchSigSink = sig
 }
 
 func BenchmarkSigner_Sign(b *testing.B) {
@@ -962,31 +970,38 @@ func BenchmarkSigner_Sign(b *testing.B) {
 	for i := range msg {
 		msg[i] = byte(i)
 	}
+	var sig Signature
+	var err error
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := signer.Sign(msg)
+		sig, err = signer.Sign(msg)
 		if err != nil {
 			b.Fatal(err)
 		}
 	}
+	benchSigSink = sig
 }
 
 func BenchmarkPrivateKey_PublicKey(b *testing.B) {
 	priv := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
+	var pub PublicKey
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = priv.PublicKey()
+		pub = priv.PublicKey()
 	}
+	benchPubKeySink = pub
 }
 
 func BenchmarkSigner_PublicKey(b *testing.B) {
 	priv := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
 	signer := MustNewSigner(priv)
+	var pub PublicKey
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = signer.PublicKey()
+		pub = signer.PublicKey()
 	}
+	benchPubKeySink = pub
 }
