@@ -19,6 +19,7 @@ package solana
 
 import (
 	"crypto/ed25519"
+	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -761,4 +762,231 @@ func TestFindProgramAddress_ConcurrentSharedSeedsNoRace(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestSigner_RFC8032VectorsAndParity(t *testing.T) {
+	// Official test vectors from RFC 8032 Section 7.1 (TEST 1 and TEST 2).
+	vectors := []struct {
+		name   string
+		seed   string
+		pub    string
+		msg    string
+		expect string
+	}{
+		{
+			name:   "rfc8032_test1_empty",
+			seed:   "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+			pub:    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+			msg:    "",
+			expect: "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+		},
+		{
+			name:   "rfc8032_test2_one_byte",
+			seed:   "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+			pub:    "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+			msg:    "72",
+			expect: "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+		},
+	}
+
+	for _, tc := range vectors {
+		t.Run(tc.name, func(t *testing.T) {
+			seedBytes, err := hex.DecodeString(tc.seed)
+			require.NoError(t, err)
+			msgBytes, err := hex.DecodeString(tc.msg)
+			require.NoError(t, err)
+			expectedSigBytes, err := hex.DecodeString(tc.expect)
+			require.NoError(t, err)
+			expectedPubBytes, err := hex.DecodeString(tc.pub)
+			require.NoError(t, err)
+
+			priv := PrivateKey(ed25519.NewKeyFromSeed(seedBytes))
+			signer, err := NewSigner(priv)
+			require.NoError(t, err)
+			assert.Equal(t, PublicKeyFromBytes(expectedPubBytes), signer.PublicKey())
+
+			gotSig, err := signer.Sign(msgBytes)
+			require.NoError(t, err)
+			assert.Equal(t, SignatureFromBytes(expectedSigBytes), gotSig)
+
+			privSig, err := priv.Sign(msgBytes)
+			require.NoError(t, err)
+			assert.Equal(t, privSig, gotSig)
+			assert.True(t, signer.PublicKey().Verify(msgBytes, gotSig))
+		})
+	}
+}
+
+func TestSigner_ClampingBitEdgeCases(t *testing.T) {
+	// Exercise seeds whose raw SHA-512 digest requires each RFC 8032 clamping
+	// operation: clearing the low 3 bits of byte 0, clearing bit 7 of byte 31,
+	// and setting bit 6 of byte 31.
+	var sawLowBits, sawHighBit, sawBit6Clear bool
+	payload := []byte("solana-go pre-validated signer clamping check")
+
+	for i := uint64(1); i < 10_000 && !(sawLowBits && sawHighBit && sawBit6Clear); i++ {
+		var seed [ed25519.SeedSize]byte
+		binary.LittleEndian.PutUint64(seed[:8], i)
+		digest := sha512.Sum512(seed[:])
+
+		needTest := false
+		if digest[0]&7 != 0 && !sawLowBits {
+			sawLowBits = true
+			needTest = true
+		}
+		if digest[31]&0x80 != 0 && !sawHighBit {
+			sawHighBit = true
+			needTest = true
+		}
+		if digest[31]&0x40 == 0 && !sawBit6Clear {
+			sawBit6Clear = true
+			needTest = true
+		}
+		if !needTest {
+			continue
+		}
+
+		priv := PrivateKey(ed25519.NewKeyFromSeed(seed[:]))
+		signer := MustNewSigner(priv)
+		wantSig, err := priv.Sign(payload)
+		require.NoError(t, err)
+		gotSig, err := signer.Sign(payload)
+		require.NoError(t, err)
+		require.Equal(t, wantSig, gotSig)
+		require.True(t, signer.PublicKey().Verify(payload, gotSig))
+	}
+
+	require.True(t, sawLowBits && sawHighBit && sawBit6Clear, "expected to cover all three clamping bit cases")
+}
+
+func TestSigner_ValidationAndImmutability(t *testing.T) {
+	validKey := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
+	wantPub := validKey.PublicKey()
+	payload := []byte("immutable signer test payload")
+	wantSig, err := validKey.Sign(payload)
+	require.NoError(t, err)
+
+	t.Run("rejects_malformed_keys", func(t *testing.T) {
+		_, err := NewSigner(nil)
+		require.ErrorContains(t, err, "invalid private key size")
+
+		_, err = NewSigner(PrivateKey([]byte{1, 2, 3}))
+		require.ErrorContains(t, err, "invalid private key size")
+
+		tamperedSeed := append(PrivateKey(nil), validKey...)
+		tamperedSeed[0] ^= 0xff
+		_, err = NewSigner(tamperedSeed)
+		require.EqualError(t, err, "invalid private key: seed/public key mismatch")
+
+		assert.Panics(t, func() {
+			MustNewSigner(tamperedSeed)
+		})
+	})
+
+	t.Run("isolated_from_caller_slice_mutation", func(t *testing.T) {
+		callerCopy := append(PrivateKey(nil), validKey...)
+		signer, err := NewSigner(callerCopy)
+		require.NoError(t, err)
+
+		// Corrupt both seed and public-key halves of the caller's slice, then zero it.
+		callerCopy[0] ^= 0xff
+		callerCopy[ed25519.SeedSize] ^= 0xff
+		clear(callerCopy)
+
+		assert.Equal(t, wantPub, signer.PublicKey())
+		gotSig, err := signer.Sign(payload)
+		require.NoError(t, err)
+		assert.Equal(t, wantSig, gotSig)
+	})
+
+	t.Run("uninitialized_and_nil_signer", func(t *testing.T) {
+		var zero Signer
+		_, err := zero.Sign(payload)
+		require.ErrorIs(t, err, ErrUninitializedSigner)
+		assert.PanicsWithValue(t, ErrUninitializedSigner, func() {
+			_ = zero.PublicKey()
+		})
+
+		var nilSigner *Signer
+		_, err = nilSigner.Sign(payload)
+		require.ErrorIs(t, err, ErrUninitializedSigner)
+		assert.PanicsWithValue(t, ErrUninitializedSigner, func() {
+			_ = nilSigner.PublicKey()
+		})
+	})
+}
+
+func TestSigner_ConcurrentSignNoRace(t *testing.T) {
+	priv := NewWallet().PrivateKey
+	signer := MustNewSigner(priv)
+	wantPub := priv.PublicKey()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			msg := []byte{byte(i), 1, 2, 3, 4, 5, 6, 7}
+			for j := 0; j < 16; j++ {
+				assert.Equal(t, wantPub, signer.PublicKey())
+				sig, err := signer.Sign(msg)
+				require.NoError(t, err)
+				assert.True(t, wantPub.Verify(msg, sig))
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func BenchmarkPrivateKey_Sign(b *testing.B) {
+	priv := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
+	msg := make([]byte, 256)
+	for i := range msg {
+		msg[i] = byte(i)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, err := priv.Sign(msg)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSigner_Sign(b *testing.B) {
+	priv := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
+	signer := MustNewSigner(priv)
+	msg := make([]byte, 256)
+	for i := range msg {
+		msg[i] = byte(i)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, err := signer.Sign(msg)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkPrivateKey_PublicKey(b *testing.B) {
+	priv := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = priv.PublicKey()
+	}
+}
+
+func BenchmarkSigner_PublicKey(b *testing.B) {
+	priv := MustPrivateKeyFromBase58("66cDvko73yAf8LYvFMM3r8vF5vJtkk7JKMgEKwkmBC86oHdq41C7i1a2vS3zE1yCcdLLk6VUatUb32ZzVjSBXtRs")
+	signer := MustNewSigner(priv)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = signer.PublicKey()
+	}
 }

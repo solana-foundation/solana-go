@@ -22,6 +22,7 @@ import (
 	"crypto"
 	crypto_rand "crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 	"math"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/gagliardetto/solana-go/base58"
 	"github.com/oasisprotocol/curve25519-voi/curve"
+	"github.com/oasisprotocol/curve25519-voi/curve/scalar"
 	voied25519 "github.com/oasisprotocol/curve25519-voi/primitives/ed25519"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -149,6 +151,120 @@ func (k PrivateKey) PublicKey() PublicKey {
 	copy(publicKey[:], pub)
 
 	return publicKey
+}
+
+// ErrUninitializedSigner is returned by [Signer.Sign] and panicked by
+// [Signer.PublicKey] when the [Signer] is nil or its zero value.
+var ErrUninitializedSigner = errors.New("uninitialized signer")
+
+// Signer holds a validated, pre-expanded Ed25519 signing key.
+//
+// Unlike [PrivateKey.Sign] and [PrivateKey.PublicKey], which re-validate the
+// seed-to-public-key pairing on every call because [PrivateKey] is a mutable
+// byte slice, Signer validates the key once in [NewSigner] and stores the
+// expanded secret scalar, nonce prefix, and [PublicKey] in unexported value
+// fields. Later mutations to the source [PrivateKey] slice do not affect a
+// Signer.
+//
+// The zero value is not ready to use; construct one with [NewSigner] or
+// [MustNewSigner]. A Signer is immutable after construction and safe for
+// concurrent use by multiple goroutines.
+type Signer struct {
+	scalar    scalar.Scalar
+	prefix    [32]byte
+	publicKey PublicKey
+	valid     bool
+}
+
+// NewSigner validates k with [PrivateKey.Validate] and returns an immutable
+// [Signer] with pre-expanded Ed25519 key material. It returns the validation
+// error if k does not have length [PrivateKeyLength] or if its seed and public
+// key halves do not match.
+func NewSigner(k PrivateKey) (*Signer, error) {
+	if err := k.Validate(); err != nil {
+		return nil, err
+	}
+	extsk := sha512.Sum512(k[:voied25519.SeedSize])
+	defer clear(extsk[:])
+	extsk[0] &= 248
+	extsk[31] &= 127
+	extsk[31] |= 64
+
+	var s Signer
+	if _, err := s.scalar.SetBits(extsk[:32]); err != nil {
+		return nil, fmt.Errorf("expand ed25519 scalar: %w", err)
+	}
+	copy(s.prefix[:], extsk[32:])
+	copy(s.publicKey[:], k[voied25519.SeedSize:])
+	s.valid = true
+	return &s, nil
+}
+
+// MustNewSigner is like [NewSigner] but panics if k is invalid.
+func MustNewSigner(k PrivateKey) *Signer {
+	s, err := NewSigner(k)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// PublicKey returns the cached [PublicKey] paired with s without re-deriving
+// it from the seed. It panics with [ErrUninitializedSigner] if s is nil or the
+// zero value.
+func (s *Signer) PublicKey() PublicKey {
+	if s == nil || !s.valid {
+		panic(ErrUninitializedSigner)
+	}
+	return s.publicKey
+}
+
+// Sign signs payload with Ed25519 (RFC 8032), returning the same deterministic
+// 64-byte [Signature] as [PrivateKey.Sign] without re-deriving the public key
+// or re-hashing the seed. It returns [ErrUninitializedSigner] if s is nil or
+// the zero value.
+func (s *Signer) Sign(payload []byte) (Signature, error) {
+	if s == nil || !s.valid {
+		return Signature{}, ErrUninitializedSigner
+	}
+
+	var hashr [sha512.Size]byte
+	h := sha512.New()
+	_, _ = h.Write(s.prefix[:])
+	_, _ = h.Write(payload)
+	h.Sum(hashr[:0])
+
+	var r scalar.Scalar
+	if _, err := r.SetBytesModOrderWide(hashr[:]); err != nil {
+		return Signature{}, fmt.Errorf("ed25519: reduce nonce scalar: %w", err)
+	}
+
+	var (
+		R           curve.EdwardsPoint
+		rCompressed curve.CompressedEdwardsY
+	)
+	rCompressed.SetEdwardsPoint(R.MulBasepoint(curve.ED25519_BASEPOINT_TABLE, &r))
+
+	var hram [sha512.Size]byte
+	h.Reset()
+	_, _ = h.Write(rCompressed[:])
+	_, _ = h.Write(s.publicKey[:])
+	_, _ = h.Write(payload)
+	h.Sum(hram[:0])
+
+	var S scalar.Scalar
+	if _, err := S.SetBytesModOrderWide(hram[:]); err != nil {
+		return Signature{}, fmt.Errorf("ed25519: reduce challenge scalar: %w", err)
+	}
+	S.Mul(&S, &s.scalar)
+	S.Add(&S, &r)
+
+	var sig Signature
+	copy(sig[:32], rCompressed[:])
+	if err := S.ToBytes(sig[32:]); err != nil {
+		return Signature{}, fmt.Errorf("ed25519: encode signature scalar: %w", err)
+	}
+	return sig, nil
 }
 
 // PK is a convenience alias for PublicKey

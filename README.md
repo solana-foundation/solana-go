@@ -31,6 +31,7 @@ More contracts to come.
     - [Durable nonce transactions](#durable-nonce-transactions)
   - [Address Lookup Tables](#address-lookup-tables)
   - [V1 Transactions (SIMD-0385)](#v1-transactions-simd-0385)
+  - [Pre-validated Signer](#pre-validated-signer)
   - [Parse/decode an instruction from a transaction](#parsedecode-an-instruction-from-a-transaction)
   - [Inspect all instructions of a confirmed transaction](#inspect-all-instructions-of-a-confirmed-transaction)
   - [Borsh encoding/decoding](#borsh-encodingdecoding)
@@ -870,6 +871,60 @@ func NewRPC(rpcEndpoint string) *rpc.Client {
   }
   rpcClient := jsonrpc.NewClientWithOpts(rpcEndpoint, opts)
   return rpc.NewWithCustomRPCClient(rpcClient)
+}
+```
+
+## Pre-validated Signer
+
+`PrivateKey.Sign` and `PrivateKey.PublicKey` re-validate the seed-to-public-key pairing on every call because `PrivateKey` is a mutable byte slice. When signing many messages or transactions with the same key, construct an immutable `solana.Signer` once with `solana.NewSigner` (or `solana.MustNewSigner`) to validate and pre-expand the Ed25519 key material up front:
+
+```go
+package main
+
+import (
+  "fmt"
+
+  "github.com/gagliardetto/solana-go"
+  "github.com/gagliardetto/solana-go/programs/system"
+)
+
+func main() {
+  wallet := solana.NewWallet()
+
+  signer, err := solana.NewSigner(wallet.PrivateKey)
+  if err != nil {
+    panic(err)
+  }
+
+  recipient := solana.NewWallet().PublicKey()
+  var recentBlockhash solana.Hash
+
+  tx, err := solana.NewTransaction(
+    []solana.Instruction{
+      system.NewTransferInstruction(
+        1_000_000,
+        signer.PublicKey(),
+        recipient,
+      ).Build(),
+    },
+    recentBlockhash,
+    solana.TransactionPayer(signer.PublicKey()),
+  )
+  if err != nil {
+    panic(err)
+  }
+
+  msgBytes, err := tx.Message.MarshalBinary()
+  if err != nil {
+    panic(err)
+  }
+  sig, err := signer.Sign(msgBytes)
+  if err != nil {
+    panic(err)
+  }
+  tx.Signatures = []solana.Signature{sig}
+
+  fmt.Println("verified:", tx.VerifySignatures() == nil)
 }
 ```
 
