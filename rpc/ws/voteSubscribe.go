@@ -20,6 +20,8 @@ import (
 	"github.com/gagliardetto/solana-go"
 )
 
+// VoteResult is the result of a voteNotification: one vote transaction
+// observed in gossip.
 type VoteResult struct {
 	// The vote hash.
 	Hash solana.Hash `json:"hash"`
@@ -27,6 +29,10 @@ type VoteResult struct {
 	Slots []uint64 `json:"slots"`
 	// The timestamp of the vote.
 	Timestamp *solana.UnixTimeSeconds `json:"timestamp,omitempty"`
+	// The signature of the transaction that contained this vote.
+	Signature solana.Signature `json:"signature"`
+	// The public key of the vote account that cast this vote.
+	VotePubkey solana.PublicKey `json:"votePubkey"`
 }
 
 // VoteSubscribe (UNSTABLE, disabled by default) subscribes
