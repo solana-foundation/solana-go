@@ -2,6 +2,7 @@ package base58
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -178,5 +179,31 @@ func FuzzDecode_NoPanic(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		Decode(string(data))
+	})
+}
+
+func FuzzDecode_MatchesBigInt(f *testing.F) {
+	f.Add("")
+	f.Add("1")
+	f.Add("111z")
+	f.Add("2NEpo7TZRRrLZSi2U")
+	f.Add(strings.Repeat("z", 200))
+	f.Add("11" + strings.Repeat("9", 21))
+
+	f.Fuzz(func(t *testing.T, s string) {
+		want, ok := decodeBigInt(s)
+		got, err := Decode(s)
+		if !ok {
+			if err == nil {
+				t.Fatalf("Decode(%q) accepted invalid input", s)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatalf("Decode(%q): %v", s, err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Decode(%q) = %x, want %x", s, got, want)
+		}
 	})
 }
