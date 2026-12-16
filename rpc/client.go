@@ -19,6 +19,7 @@ package rpc
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -179,6 +180,12 @@ func newHTTPWithTimeout(timeout time.Duration) *http.Client {
 		}).DialContext,
 		ForceAttemptHTTP2:   true,
 		TLSHandshakeTimeout: 10 * time.Second,
+		// Go 1.26 added two groups to the default ClientHello and the public mainnet RPC
+		// answers that exact hello with 403 (issue #543). This is the default list without
+		// them, the same as GODEBUG=tlssecpmlkem=0.
+		TLSClientConfig: &tls.Config{CurvePreferences: []tls.CurveID{
+			tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521,
+		}},
 	}
 	return &http.Client{
 		Timeout:   timeout,
