@@ -31,6 +31,8 @@ type VoteResult struct {
 	Timestamp *solana.UnixTimeSeconds `json:"timestamp,omitempty"`
 	// The signature of the transaction that contained this vote.
 	Signature solana.Signature `json:"signature"`
+	// The public key of the vote account that cast this vote.
+	VotePubkey solana.PublicKey `json:"votePubkey"`
 }
 
 // VoteSubscribe (UNSTABLE, disabled by default) subscribes

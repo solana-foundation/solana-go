@@ -32,6 +32,7 @@ func TestVoteSubscribe_DecodesSignature(t *testing.T) {
 	const (
 		voteHash      = "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw"
 		voteSignature = "2Ana1pUpv2ZbMVkwF5FXapYeBEjdxDatLn7nvJkhgTSXbs59SyZSx866bXirPgj8QQVB57uxHJBG1YFvkRbFj4T"
+		votePubkey    = "D8nKyjNgbSJAbuA15Kc4haUkXe4748MsVnojmnQQAVf6"
 		subID         = 241
 	)
 
@@ -47,8 +48,8 @@ func TestVoteSubscribe_DecodesSignature(t *testing.T) {
 
 	m.waitForSubscriptionAndRespond(t, subID)
 	m.send(t, fmt.Sprintf(
-		`{"jsonrpc":"2.0","method":"voteNotification","params":{"subscription":%d,"result":{"hash":%q,"slots":[123456789,123456790,123456791],"timestamp":1700000000,"signature":%q}}}`,
-		subID, voteHash, voteSignature,
+		`{"jsonrpc":"2.0","method":"voteNotification","params":{"subscription":%d,"result":{"hash":%q,"slots":[123456789,123456790,123456791],"timestamp":1700000000,"signature":%q,"votePubkey":%q}}}`,
+		subID, voteHash, voteSignature, votePubkey,
 	))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -62,4 +63,5 @@ func TestVoteSubscribe_DecodesSignature(t *testing.T) {
 	require.NotNil(t, got.Timestamp)
 	require.Equal(t, solana.UnixTimeSeconds(1700000000), *got.Timestamp)
 	require.Equal(t, solana.MustSignatureFromBase58(voteSignature), got.Signature)
+	require.Equal(t, solana.MustPublicKeyFromBase58(votePubkey), got.VotePubkey)
 }
