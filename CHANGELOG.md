@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.28.0](https://github.com/solana-foundation/solana-go/compare/v1.27.0...v1.28.0) (2026-12-16)
+
+
+### Features
+
+* **rpc:** add mainnet cluster endpoints ([#546](https://github.com/solana-foundation/solana-go/issues/546)) ([c79a23a](https://github.com/solana-foundation/solana-go/commit/c79a23a41f22d7546efe9d6ad51c0952806fa209))
+
+
+### Bug Fixes
+
+* **deps:** bump klauspost/compress to v1.20.2 (GO-2026-6865) ([#538](https://github.com/solana-foundation/solana-go/issues/538)) ([577fe29](https://github.com/solana-foundation/solana-go/commit/577fe29b6b233c289957e0ae2f27f66f80a4115b))
+* **rpc:** avoid the public mainnet 403 on Go 1.26+ TLS defaults ([#545](https://github.com/solana-foundation/solana-go/issues/545)) ([0534432](https://github.com/solana-foundation/solana-go/commit/053443252b4ae702508a41adcfa806db37c24f6c))
+
+
+### Performance Improvements
+
+* **base58:** optimize decoding of variable-length input with 64-bit limbs ([#540](https://github.com/solana-foundation/solana-go/issues/540)) ([4f34c4d](https://github.com/solana-foundation/solana-go/commit/4f34c4daa22a71a1a7976431342e0d5b1f2706b1))
+
 ## [1.27.0](https://github.com/solana-foundation/solana-go/compare/v1.26.0...v1.27.0) (2026-12-03)
 
 
