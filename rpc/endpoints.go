@@ -28,6 +28,11 @@ type Cluster struct {
 }
 
 var (
+	MainNet = Cluster{
+		Name: "mainnet",
+		RPC:  MainNet_RPC,
+		WS:   MainNet_WS,
+	}
 	MainNetBeta = Cluster{
 		Name: "mainnet-beta",
 		RPC:  MainNetBeta_RPC,
@@ -54,12 +59,14 @@ const (
 	hostDevNet      = "api.devnet.solana.com"
 	hostTestNet     = "api.testnet.solana.com"
 	hostMainNetBeta = "api.mainnet-beta.solana.com"
+	hostMainNet     = "api.mainnet.solana.com"
 )
 
 const (
 	DevNet_RPC      = protocolHTTPS + hostDevNet
 	TestNet_RPC     = protocolHTTPS + hostTestNet
 	MainNetBeta_RPC = protocolHTTPS + hostMainNetBeta
+	MainNet_RPC     = protocolHTTPS + hostMainNet
 	LocalNet_RPC    = "http://127.0.0.1:8899"
 )
 
@@ -67,5 +74,6 @@ const (
 	DevNet_WS      = protocolWSS + hostDevNet
 	TestNet_WS     = protocolWSS + hostTestNet
 	MainNetBeta_WS = protocolWSS + hostMainNetBeta
+	MainNet_WS     = protocolWSS + hostMainNet
 	LocalNet_WS    = "ws://127.0.0.1:8900"
 )
