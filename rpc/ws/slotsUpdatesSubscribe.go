@@ -31,6 +31,8 @@ type SlotsUpdatesResult struct {
 	Type SlotsUpdatesType `json:"type"`
 	// Extra stats provided when a bank is frozen.
 	Stats *BankStats `json:"stats"`
+	// The reason the slot was marked dead. Only set for "dead" updates.
+	Err string `json:"err,omitempty"`
 }
 
 type BankStats struct {
