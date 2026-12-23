@@ -1384,6 +1384,50 @@ func TestResolveLookupsWith_DoesNotWriteIntoCallerSlices(t *testing.T) {
 	require.Equal(t, want, msg.AccountKeys)
 }
 
+func TestMessage_DecodeResetsResolvedLookupsOnReuse(t *testing.T) {
+	f := newLookupFixtureV0()
+	rawBinary, err := f.message().MarshalBinary()
+	require.NoError(t, err)
+	rawJSON, err := f.message().MarshalJSON()
+	require.NoError(t, err)
+
+	decoders := map[string]func(*Message) error{
+		"binary": func(mx *Message) error { return mx.UnmarshalWithDecoder(bin.NewBinDecoder(rawBinary)) },
+		"json":   func(mx *Message) error { return mx.UnmarshalJSON(rawJSON) },
+	}
+	for name, decode := range decoders {
+		t.Run(name, func(t *testing.T) {
+			msg := f.message()
+			require.NoError(t, msg.SetAddressTables(f.tables()))
+			require.NoError(t, msg.ResolveLookups())
+
+			require.NoError(t, decode(msg))
+
+			assert.False(t, msg.IsResolved())
+			assert.Nil(t, msg.GetAddressTables())
+			got, err := msg.MarshalBinary()
+			require.NoError(t, err)
+			assert.Equal(t, rawBinary, got)
+		})
+	}
+}
+
+func TestMessage_UnmarshalJSONDoesNotWriteIntoPreviousLookups(t *testing.T) {
+	first, second := newLookupFixtureV0().message(), newLookupFixtureV0().message()
+	rawFirst, err := first.MarshalJSON()
+	require.NoError(t, err)
+	rawSecond, err := second.MarshalJSON()
+	require.NoError(t, err)
+
+	var msg Message
+	require.NoError(t, msg.UnmarshalJSON(rawFirst))
+	previous := msg
+	require.NoError(t, msg.UnmarshalJSON(rawSecond))
+
+	assert.Equal(t, first.AddressTableLookups, previous.AddressTableLookups)
+	assert.Equal(t, second.AddressTableLookups, msg.AddressTableLookups)
+}
+
 // Ported from v0/mod.rs: test_is_maybe_writable.
 // Tests writability including lookup accounts using header-based logic.
 func TestIsWritable_V0_HeaderLayout(t *testing.T) {

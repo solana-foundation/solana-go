@@ -291,6 +291,9 @@ func (mx *Message) UnmarshalJSON(data []byte) error {
 	mx.Header = aux.Header
 	mx.RecentBlockhash = aux.RecentBlockhash
 	mx.Instructions = aux.Instructions
+	mx.AddressTableLookups = nil
+	mx.addressTables = nil
+	mx.resolved = false
 	mx.TransactionConfig = TransactionConfig{}
 
 	if aux.TransactionConfig != nil {
@@ -298,13 +301,11 @@ func (mx *Message) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("message JSON has both transactionConfig (v1) and addressTableLookups (v0)")
 		}
 		mx.version = MessageVersionV1
-		mx.AddressTableLookups = nil
 		return json.Unmarshal(*aux.TransactionConfig, &mx.TransactionConfig)
 	}
 
 	if aux.AddressTableLookups == nil {
 		mx.version = MessageVersionLegacy
-		mx.AddressTableLookups = nil
 		return nil
 	}
 	mx.version = MessageVersionV0
@@ -730,6 +731,8 @@ func (mx *Message) UnmarshalV0(decoder *bin.Decoder) (err error) {
 func (mx *Message) UnmarshalLegacy(decoder *bin.Decoder) (err error) {
 	// Reset fields not present in this format (the receiver may be reused).
 	mx.AddressTableLookups = nil
+	mx.addressTables = nil
+	mx.resolved = false
 	mx.TransactionConfig = TransactionConfig{}
 	{
 		mx.Header.NumRequiredSignatures, err = decoder.ReadUint8()
