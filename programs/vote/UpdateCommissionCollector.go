@@ -12,7 +12,7 @@ import (
 )
 
 // UpdateCommissionCollector updates the collector account for a commission bucket.
-// Data: CommissionKind (u8)
+// Data: CommissionKind (u32)
 type UpdateCommissionCollector struct {
 	Kind *CommissionKind
 
@@ -68,21 +68,29 @@ func (inst *UpdateCommissionCollector) Validate() error {
 	return nil
 }
 
-func (inst *UpdateCommissionCollector) UnmarshalWithDecoder(dec *bin.Decoder) error {
-	v, err := dec.ReadUint8()
+func decodeCommissionKind(dec *bin.Decoder) (*CommissionKind, error) {
+	v, err := dec.ReadUint32(binary.LittleEndian)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	k := CommissionKind(v)
-	inst.Kind = &k
-	return nil
+	if v > uint32(CommissionKindBlockRevenue) {
+		return nil, fmt.Errorf("invalid CommissionKind variant: %d", v)
+	}
+	kind := CommissionKind(v)
+	return &kind, nil
+}
+
+func (inst *UpdateCommissionCollector) UnmarshalWithDecoder(dec *bin.Decoder) error {
+	var err error
+	inst.Kind, err = decodeCommissionKind(dec)
+	return err
 }
 
 func (inst UpdateCommissionCollector) MarshalWithEncoder(enc *bin.Encoder) error {
 	if inst.Kind == nil {
 		return errors.New("UpdateCommissionCollector.Kind is nil")
 	}
-	return enc.WriteUint8(uint8(*inst.Kind))
+	return enc.WriteUint32(uint32(*inst.Kind), binary.LittleEndian)
 }
 
 func (inst *UpdateCommissionCollector) EncodeToTree(parent treeout.Branches) {
@@ -163,13 +171,8 @@ func (inst *UpdateCommissionBps) UnmarshalWithDecoder(dec *bin.Decoder) error {
 		return err
 	}
 	inst.CommissionBps = &bps
-	v, err := dec.ReadUint8()
-	if err != nil {
-		return err
-	}
-	k := CommissionKind(v)
-	inst.Kind = &k
-	return nil
+	inst.Kind, err = decodeCommissionKind(dec)
+	return err
 }
 
 func (inst UpdateCommissionBps) MarshalWithEncoder(enc *bin.Encoder) error {
@@ -182,7 +185,7 @@ func (inst UpdateCommissionBps) MarshalWithEncoder(enc *bin.Encoder) error {
 	if err := enc.WriteUint16(*inst.CommissionBps, binary.LittleEndian); err != nil {
 		return err
 	}
-	return enc.WriteUint8(uint8(*inst.Kind))
+	return enc.WriteUint32(uint32(*inst.Kind), binary.LittleEndian)
 }
 
 func (inst *UpdateCommissionBps) EncodeToTree(parent treeout.Branches) {
