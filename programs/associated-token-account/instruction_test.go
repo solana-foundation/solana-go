@@ -328,4 +328,42 @@ func TestDecodeSetsAccountsAndGetters(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, nestedATA, rn.GetNestedAssociatedTokenAccountAccount().PublicKey)
 	})
+
+	t.Run("RecoverNested token-2022", func(t *testing.T) {
+		wallet := solana.NewWallet().PublicKey()
+		nestedMint := solana.NewWallet().PublicKey()
+		ownerMint := solana.NewWallet().PublicKey()
+
+		ata := func(owner, mint solana.PublicKey) solana.PublicKey {
+			address, _, err := solana.FindAssociatedTokenAddressWithProgram(owner, mint, solana.Token2022ProgramID)
+			require.NoError(t, err)
+			return address
+		}
+		ownerATA := ata(wallet, ownerMint)
+		expected := []*solana.AccountMeta{
+			solana.Meta(ata(ownerATA, nestedMint)).WRITE(),
+			solana.Meta(nestedMint),
+			solana.Meta(ata(wallet, nestedMint)).WRITE(),
+			solana.Meta(ownerATA),
+			solana.Meta(ownerMint),
+			solana.Meta(wallet).WRITE().SIGNER(),
+			solana.Meta(solana.Token2022ProgramID),
+		}
+
+		ix, err := NewRecoverNestedInstruction(wallet, nestedMint, ownerMint).
+			SetTokenProgram(solana.Token2022ProgramID).
+			ValidateAndBuild()
+		require.NoError(t, err)
+		assert.Equal(t, expected, ix.Accounts())
+
+		data, err := ix.Data()
+		require.NoError(t, err)
+		decoded, err := DecodeInstruction(expected, data)
+		require.NoError(t, err)
+
+		rn, ok := decoded.Impl.(*RecoverNested)
+		require.True(t, ok)
+		assert.Equal(t, solana.Token2022ProgramID, rn.TokenProgram)
+		assert.Equal(t, expected, rn.Build().Accounts())
+	})
 }
