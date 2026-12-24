@@ -474,17 +474,29 @@ func TestRoundTrip_GroupMemberPointer(t *testing.T) {
 
 func TestRoundTrip_Pausable(t *testing.T) {
 	t.Run("Initialize", func(t *testing.T) {
-		inst := NewInitializePausableInstruction(pubkeyOf(1))
-		built := inst.Build()
+		authority := pubkeyOf(2)
+		built, err := NewInitializePausableInstruction(pubkeyOf(1)).SetAuthority(authority).ValidateAndBuild()
+		ag_require.NoError(t, err)
 		data, err := built.Data()
 		ag_require.NoError(t, err)
-		ag_require.Equal(t, byte(Instruction_PausableExtension), data[0])
-		ag_require.Equal(t, byte(Pausable_Initialize), data[1])
+		ag_require.Equal(t, concat([]byte{44, 0}, authority[:]), data)
 
 		decoded, err := DecodeInstruction(nil, data)
 		ag_require.NoError(t, err)
 		ext := decoded.Impl.(*PausableExtension)
 		ag_require.Equal(t, Pausable_Initialize, ext.SubInstruction)
+		ag_require.Equal(t, &authority, ext.Authority)
+
+		_, err = DecodeInstruction(nil, data[:len(data)-1])
+		ag_require.Error(t, err)
+	})
+
+	t.Run("Initialize without authority", func(t *testing.T) {
+		inst := NewInitializePausableInstruction(pubkeyOf(1))
+		_, err := inst.ValidateAndBuild()
+		ag_require.EqualError(t, err, "authority parameter is not set")
+		_, err = inst.Build().Data()
+		ag_require.ErrorContains(t, err, "authority parameter is not set")
 	})
 
 	t.Run("Pause", func(t *testing.T) {
@@ -513,17 +525,27 @@ func TestRoundTrip_Pausable(t *testing.T) {
 }
 
 func TestRoundTrip_PermissionedBurn(t *testing.T) {
+	authority := pubkeyOf(2)
 	inst := NewInitializePermissionedBurnInstruction(pubkeyOf(1))
-	built := inst.Build()
+	_, err := inst.ValidateAndBuild()
+	ag_require.EqualError(t, err, "authority parameter is not set")
+	_, err = inst.Build().Data()
+	ag_require.ErrorContains(t, err, "authority parameter is not set")
+
+	built, err := inst.SetAuthority(authority).ValidateAndBuild()
+	ag_require.NoError(t, err)
 	data, err := built.Data()
 	ag_require.NoError(t, err)
-	ag_require.Equal(t, byte(Instruction_PermissionedBurnExtension), data[0])
-	ag_require.Equal(t, byte(PermissionedBurn_Initialize), data[1])
+	ag_require.Equal(t, concat([]byte{46, 0}, authority[:]), data)
 
 	decoded, err := DecodeInstruction(nil, data)
 	ag_require.NoError(t, err)
 	ext := decoded.Impl.(*PermissionedBurnExtension)
 	ag_require.Equal(t, PermissionedBurn_Initialize, ext.SubInstruction)
+	ag_require.Equal(t, &authority, ext.Authority)
+
+	_, err = DecodeInstruction(nil, data[:len(data)-1])
+	ag_require.Error(t, err)
 }
 
 func TestRoundTrip_InitializeNonTransferableMint(t *testing.T) {
