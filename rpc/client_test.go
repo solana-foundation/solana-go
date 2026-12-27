@@ -2206,6 +2206,21 @@ func TestClient_GetSignaturesForAddress_WithoutTransactionIndex(t *testing.T) {
 	assert.Nil(t, out[0].TransactionIndex)
 }
 
+func TestClient_GetSignaturesForAddress_HexID(t *testing.T) {
+	responseBody := `[{"signature":"5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW","slot":123},{"signature":"4e3da1be31bd9a6b577497f79662912269b828d8ef54e19703122c0aa947b26d","slot":1961117}]`
+	server, closer := mockJSONRPC(t, stdjson.RawMessage(wrapIntoRPC(responseBody)))
+	defer closer()
+	client := New(server.URL)
+
+	pubKey := solana.MustPublicKeyFromBase58("7xLk17EQQ5KLDLDe44wCmupJKJjTGd8hs3eSVVhCx932")
+	out, err := client.GetSignaturesForAddress(context.Background(), pubKey)
+	require.NoError(t, err)
+
+	require.Len(t, out, 2)
+	assert.Equal(t, "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW", out[0].Signature.String())
+	assert.Equal(t, "2ZjFRLp9W8iusL5mSDLqjHg3MnX5qbYrip1q4mfZvzaYsVmmmDB6gf1VhjrsMZYdqg6V7ZmsUQyWnmPubXBpe8RU", out[1].Signature.String())
+}
+
 func TestClient_GetSignatureStatuses(t *testing.T) {
 	responseBody := `{"context":{"slot":83999323},"value":[{"confirmationStatus":"finalized","confirmations":null,"err":null,"slot":82233105,"status":{"Ok":null}},{"confirmationStatus":"finalized","confirmations":null,"err":null,"slot":82232349,"status":{"Ok":null}}]}`
 	server, closer := mockJSONRPC(t, stdjson.RawMessage(wrapIntoRPC(responseBody)))

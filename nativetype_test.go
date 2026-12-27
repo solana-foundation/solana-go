@@ -17,6 +17,7 @@ package solana
 import (
 	"encoding/base64"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gagliardetto/solana-go/base58"
@@ -72,6 +73,52 @@ func TestSignature_UnmarshalText(t *testing.T) {
 	err = sig.UnmarshalText(out)
 	assert.NoError(t, err)
 	assert.Equal(t, in, sig)
+}
+
+func TestSignature_UnmarshalHexID(t *testing.T) {
+	// One edgenet transaction (slot 1961117), as returned by getSignaturesForAddress and by getBlock.
+	// Uppercase follows hex_round_trips in blueshift-gg/solana-sdk 68650ae7, transaction/src/txid.rs.
+	const (
+		hexID    = "4e3da1be31bd9a6b577497f79662912269b828d8ef54e19703122c0aa947b26d"
+		base58ID = "2ZjFRLp9W8iusL5mSDLqjHg3MnX5qbYrip1q4mfZvzaYsVmmmDB6gf1VhjrsMZYdqg6V7ZmsUQyWnmPubXBpe8RU"
+	)
+	zero := strings.Repeat("1", 64)
+
+	tests := []struct {
+		name string
+		in   string
+		want string // base58, or empty if the input is rejected
+	}{
+		{"hex", hexID, base58ID},
+		{"uppercase hex", strings.ToUpper(hexID), base58ID},
+		// Without a '0' base58 fails on the leading zeros, not on an invalid character.
+		{"hex without 0", "4e3da1be31bd9a6b577497f79662912269b828d8ef54e19713122c1aa947b26d", "2ZjFRLp9W8iusL5mSDLqjHg3MnX5qbYripowSmPX6PTKZXmeshi2Wd7qUJnsYiXwomAfzadSDEsuC47EYgNQ876W"},
+		{"base58", base58ID, base58ID},
+		{"zero signature", zero, zero},
+		{"62 hex characters", hexID[:62], ""},
+		{"66 hex characters", hexID + "00", ""},
+		{"neither hex nor base58", hexID[:63] + "l", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fromJSON, fromText := Signature{1}, Signature{1}
+			jsonErr := fromJSON.UnmarshalJSON([]byte(strconv.Quote(test.in)))
+			textErr := fromText.UnmarshalText([]byte(test.in))
+			if test.want == "" {
+				assert.ErrorIs(t, jsonErr, base58.ErrInvalidChar)
+				assert.ErrorIs(t, textErr, base58.ErrInvalidChar)
+				return
+			}
+			require.NoError(t, jsonErr)
+			require.NoError(t, textErr)
+			assert.Equal(t, MustSignatureFromBase58(test.want), fromJSON)
+			assert.Equal(t, fromJSON, fromText)
+
+			out, err := fromText.MarshalText()
+			require.NoError(t, err)
+			assert.Equal(t, test.want, string(out))
+		})
+	}
 }
 
 func TestSignatureFromBase58(t *testing.T) {

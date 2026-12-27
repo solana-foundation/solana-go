@@ -19,8 +19,10 @@ package solana
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io"
+	"strings"
 
 	voied25519 "github.com/oasisprotocol/curve25519-voi/primitives/ed25519"
 
@@ -156,8 +158,21 @@ func (p Signature) MarshalText() ([]byte, error) {
 	return base58.AppendEncode64(buf, (*[64]byte)(&p)), nil
 }
 
+func parseSignature(in string) (Signature, error) {
+	// Base58 goes first: the zero signature is 64 '1' characters, also valid hex.
+	out, err := SignatureFromBase58(in)
+	if err != nil && len(in) == 64 {
+		if key, hexErr := hex.DecodeString(in + strings.Repeat("ff", 32)); hexErr == nil {
+			return Signature(key), nil
+		}
+	}
+	return out, err
+}
+
+// UnmarshalText decodes a base58 signature. It also accepts a v2 transaction ID
+// of 64 hex characters, stored as the 32 ID bytes followed by 32 bytes of 0xff.
 func (p *Signature) UnmarshalText(data []byte) (err error) {
-	tmp, err := SignatureFromBase58(string(data))
+	tmp, err := parseSignature(string(data))
 	if err != nil {
 		return fmt.Errorf("invalid signature %q: %w", string(data), err)
 	}
@@ -173,6 +188,8 @@ func (p Signature) MarshalJSON() ([]byte, error) {
 	return buf, nil
 }
 
+// UnmarshalJSON decodes a base58 signature. It also accepts a v2 transaction ID
+// of 64 hex characters, stored as the 32 ID bytes followed by 32 bytes of 0xff.
 func (p *Signature) UnmarshalJSON(data []byte) (err error) {
 	var s string
 	err = json.Unmarshal(data, &s)
@@ -180,7 +197,7 @@ func (p *Signature) UnmarshalJSON(data []byte) (err error) {
 		return
 	}
 
-	*p, err = SignatureFromBase58(s)
+	*p, err = parseSignature(s)
 	return
 }
 
