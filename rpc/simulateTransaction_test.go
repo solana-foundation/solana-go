@@ -94,3 +94,65 @@ func TestClient_SimulateRawTransactionWithOpts_AccountsEncodingExplicit(t *testi
 	require.True(t, ok, "accounts config expected, got %T", cfg["accounts"])
 	assert.Equal(t, string(solana.EncodingJSONParsed), accounts["encoding"], "explicit Encoding must be forwarded unchanged")
 }
+
+// The response of Agave for inner instructions in the jsonParsed form
+// (UiInstruction::Parsed in transaction-status-client-types/src/lib.rs, v4.5.0):
+// one partially decoded instruction and one parsed instruction.
+const simulateParsedInnerResponse = `{"context":{"slot":1},"value":{"err":{"InstructionError":[0,{"Custom":6001}]},"logs":[],"accounts":null,"unitsConsumed":5000,"innerInstructions":[{"index":3,"instructions":[
+	{"programId":"whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc","accounts":["7xLk17EQQ5KLDLDe44wCmupJKJjTGd8hs3eSVVhCx932"],"data":"3Bxs4ThwQbE4vyj5","stackHeight":2},
+	{"program":"spl-token","programId":"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","parsed":{"type":"transfer","info":{"amount":"42"}},"stackHeight":3}
+]}]}}`
+
+// TestClient_SimulateTransaction_ParsedInnerInstructions is a regression test:
+// the parsed form used to be decoded into CompiledInstruction, which failed on
+// the account addresses, or left the fields zero when every instruction was parsed.
+func TestClient_SimulateTransaction_ParsedInnerInstructions(t *testing.T) {
+	server, closer := mockJSONRPC(t, stdjson.RawMessage(wrapIntoRPC(simulateParsedInnerResponse)))
+	defer closer()
+
+	out, err := New(server.URL).SimulateRawTransactionWithOpts(
+		context.Background(),
+		[]byte("rawtx"),
+		&SimulateTransactionOpts{
+			InnerInstructions:         true,
+			InnerInstructionsEncoding: solana.EncodingJSONParsed,
+		},
+	)
+	require.NoError(t, err)
+
+	params := server.RequestBody(t)["params"].([]any)
+	assert.Equal(t, string(solana.EncodingJSONParsed), params[1].(map[string]any)["innerInstructionsEncoding"])
+
+	check := func(t *testing.T, got *SimulateTransactionResult) {
+		assert.Empty(t, got.InnerInstructions)
+		require.Len(t, got.ParsedInnerInstructions, 1)
+		group := got.ParsedInnerInstructions[0]
+		assert.Equal(t, uint64(3), group.Index)
+		require.Len(t, group.Instructions, 2)
+
+		partial := group.Instructions[0]
+		assert.Equal(t, solana.MustPublicKeyFromBase58("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"), partial.ProgramId)
+		assert.Equal(t, []solana.PublicKey{solana.MustPublicKeyFromBase58("7xLk17EQQ5KLDLDe44wCmupJKJjTGd8hs3eSVVhCx932")}, partial.Accounts)
+		assert.Equal(t, "3Bxs4ThwQbE4vyj5", partial.Data.String())
+		assert.Equal(t, int64(2), partial.StackHeight)
+
+		parsed := group.Instructions[1]
+		assert.Equal(t, "spl-token", parsed.Program)
+		assert.Equal(t, solana.TokenProgramID, parsed.ProgramId)
+		require.NotNil(t, parsed.Parsed)
+		assert.Equal(t, "transfer", parsed.Parsed.asInstructionInfo.InstructionType)
+		assert.Equal(t, "42", parsed.Parsed.asInstructionInfo.Info["amount"])
+	}
+	check(t, out.Value)
+
+	// The other fields decode as they did without the custom UnmarshalJSON.
+	assert.Equal(t, uint64(5000), *out.Value.UnitsConsumed)
+	assert.Equal(t, map[string]any{"InstructionError": []any{float64(0), map[string]any{"Custom": float64(6001)}}}, out.Value.Err)
+
+	// A result that is marshaled again keeps the parsed instructions.
+	data, err := stdjson.Marshal(out.Value)
+	require.NoError(t, err)
+	var again SimulateTransactionResult
+	require.NoError(t, stdjson.Unmarshal(data, &again))
+	check(t, &again)
+}
