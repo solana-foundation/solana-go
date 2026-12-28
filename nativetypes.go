@@ -22,7 +22,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"strings"
 
 	voied25519 "github.com/oasisprotocol/curve25519-voi/primitives/ed25519"
 
@@ -162,8 +161,8 @@ func parseSignature(in string) (Signature, error) {
 	// Base58 goes first: the zero signature is 64 '1' characters, also valid hex.
 	out, err := SignatureFromBase58(in)
 	if err != nil && len(in) == 64 {
-		if key, hexErr := hex.DecodeString(in + strings.Repeat("ff", 32)); hexErr == nil {
-			return Signature(key), nil
+		if id, hexErr := hex.DecodeString(in); hexErr == nil {
+			return signatureFromID([32]byte(id)), nil
 		}
 	}
 	return out, err

@@ -346,12 +346,14 @@ func main() {
 		panic(err)
 	}
 
-	// The compute budget lives in the message header; every field is optional.
+	// The compute budget lives in the message header. Always set both limits: an
+	// unset one is 0, and the transaction fails.
 	config := solana.TransactionConfig{}.
-		WithComputeUnitLimit(20_000). // unset means 0 CUs -> always set it
-		WithPriorityFee(1_000)        // TOTAL lamports, not micro-lamports/CU
-	// Also available: WithLoadedAccountsDataSizeLimit(bytes), WithHeapSize(bytes)
-	// (heap must be a multiple of 1024 within [32 KiB, 256 KiB]).
+		WithComputeUnitLimit(20_000).
+		WithLoadedAccountsDataSizeLimit(64 << 10). // bytes
+		WithPriorityFee(1_000)                     // TOTAL lamports, not micro-lamports/CU
+	// Also available: WithHeapSize(bytes)
+	// (a multiple of 1024 within [32 KiB, 256 KiB]).
 
 	tx, err := solana.NewTransaction(
 		[]solana.Instruction{
@@ -453,7 +455,8 @@ Things to keep in mind:
   rejected during sanitization.
 - `PriorityFee` is the total priority fee in lamports for the whole
   transaction (unlike `SetComputeUnitPrice`, which is micro-lamports per CU).
-- An unset `ComputeUnitLimit` means a requested limit of 0 compute units.
+- An unset `ComputeUnitLimit` or `LoadedAccountsDataSizeLimit` means a limit of 0,
+  and the transaction fails.
 - `ComputeBudget` program instructions are no-ops in V1 transactions; `NewTransaction` rejects them for V1.
 - V1 transactions cannot use address lookup tables; combining
   `TransactionV1Config` with `TransactionAddressTables` is an error.
@@ -550,8 +553,9 @@ Things to keep in mind:
   it, so about 360 bytes are left for the message.
 - The transaction ID is a hash of the message, not the first signature.
   `SendTransaction` returns it as a `solana.Signature`; nodes write it as
-  `hex.EncodeToString(sig[:32])`. The `confirmation` and
-  `sendAndConfirmTransaction` packages work with it.
+  `hex.EncodeToString(sig[:32])`. `tx.LookupSignature()` gives that signature
+  before sending. The `confirmation` and `sendAndConfirmTransaction` packages
+  work with it.
 
 
 ## Parse/decode an instruction from a transaction

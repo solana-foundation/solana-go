@@ -17,6 +17,7 @@ package rpc
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"testing"
@@ -53,6 +54,24 @@ func TestClient_GetTransaction_V2Base64(t *testing.T) {
 	assert.Equal(t, []solana.TypedSignature{want}, got.TypedSignatures())
 }
 
+func TestClient_SendTransaction_V2ID(t *testing.T) {
+	payer := solana.NewWallet().PrivateKey
+	ix := solana.NewInstruction(solana.NewWallet().PublicKey(), nil, []byte{1, 2, 3})
+	tx, err := solana.NewTransaction([]solana.Instruction{ix}, solana.Hash{4},
+		solana.TransactionPayer(payer.PublicKey()), solana.TransactionMessageVersion(solana.MessageVersionV2))
+	require.NoError(t, err)
+	_, err = tx.Sign(func(solana.PublicKey) *solana.PrivateKey { return &payer })
+	require.NoError(t, err)
+	want, err := tx.LookupSignature()
+	require.NoError(t, err)
+
+	server, closer := mockJSONRPC(t, stdjson.RawMessage(wrapIntoRPC(fmt.Sprintf("%q", hex.EncodeToString(want[:32])))))
+	defer closer()
+	got, err := New(server.URL).SendTransaction(context.Background(), tx)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
 func TestClient_GetTransaction_V2Null(t *testing.T) {
 	server, closer := mockJSONRPC(t, stdjson.RawMessage(wrapIntoRPC(`{"transaction":null,"version":2}`)))
 	defer closer()
@@ -78,7 +97,7 @@ func TestJSONTransaction_Versions(t *testing.T) {
 		{"v1", 1, base58Signature, "", ""},
 		{"v2_base58_signature", 2, base58Signature, wantErr, wantErr},
 		// Client.GetTransaction fails on the signatures, before it checks the version.
-		{"v2_object_signatures", 2, objectSignatures, wantErr, "cannot unmarshal object"},
+		{"v2_object_signatures", 2, objectSignatures, wantErr, "a v2 transaction needs the base64 encoding"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

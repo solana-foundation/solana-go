@@ -46,7 +46,7 @@ var (
 	// ErrFeePayerSignatureMissing reports that the transaction has no
 	// signature of its fee payer, so there is no signature to wait for.
 	// Kit: SOLANA_ERROR__TRANSACTION__FEE_PAYER_SIGNATURE_MISSING.
-	ErrFeePayerSignatureMissing = errors.New("transaction is not signed by its fee payer")
+	ErrFeePayerSignatureMissing = solana.ErrFeePayerSignatureMissing
 
 	// ErrNotDurableNonceTransaction reports that a transaction passed to a
 	// durable nonce waiter does not start with an AdvanceNonceAccount

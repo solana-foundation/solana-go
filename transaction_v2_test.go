@@ -1,7 +1,9 @@
 package solana
 
 import (
+	"encoding/hex"
 	"slices"
+	"strings"
 	"testing"
 
 	bin "github.com/gagliardetto/binary"
@@ -19,6 +21,16 @@ const v2GoldenTx = "8202010107000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 	"00a70803841f331a1e292e8f79d10c993dcbbe21e9d461beec218ef6414a9614c854b11e256451543544d09dabdd080f" +
 	"135702a08d8e25c2abeca7fad9495b1100007ac46e82ea2c3f61473ffed21c35a71ff642be91b80779599f8ff74cf280" +
 	"b407c8d177263370a49999ef11b14e76f71dcb2865c64314d4fa0be48f9fbb22ec03"
+
+// Vectors of blueshift-gg/solana-sdk 68650ae7 message/src/versions/mod.rs
+// `test_txid_message_vectors`.
+const (
+	legacyMessage = "010001030101010101010101010101010101010101010101010101010101010101010101020202020202020202020202020202020202020202020202020202020202020203030303030303030303030303030303030303030303030303030303030303030404040404040404040404040404040404040404040404040404040404040404010202000103010203"
+	v0Message     = "8001000102010101010101010101010101010101010101010101010101010101010101010103030303030303030303030303030303030303030303030303030303030303030404040404040404040404040404040404040404040404040404040404040404010102000203010203010505050505050505050505050505050505050505050505050505050505050505010000"
+	v1Message     = "81010001040000000404040404040404040404040404040404040404040404040404040404040404010301010101010101010101010101010101010101010101010101010101010101010202020202020202020202020202020202020202020202020202020202020202030303030303030303030303030303030303030303030303030303030303030310270000020203000001010203"
+	v2Message     = "82010001040000000404040404040404040404040404040404040404040404040404040404040404010301010101010101010101010101010101010101010101010101010101010101010202020202020202020202020202020202020202020202020202020202020202030303030303030303030303030303030303030303030303030303030303030310270000020203000001010203"
+	v2ID          = "d5fbdabcd1c7d623af43ddc21cf404e3e3ea62459c2520de5448ae318e5dac9f"
+)
 
 // Fixtures of anza-xyz/kit 66fa2db5 transaction-codec-v2-test.ts.
 var (
@@ -70,10 +82,6 @@ func mustMarshalTx(t *testing.T, tx *Transaction) []byte {
 // Port of blueshift-gg/solana-sdk 68650ae7 message/src/versions/mod.rs
 // `test_txid_message_vectors`.
 func TestV2_ReferenceMessages(t *testing.T) {
-	const v1Body = "010001040000000404040404040404040404040404040404040404040404040404040404040404010301010101010101" +
-		"010101010101010101010101010101010101010101010101010202020202020202020202020202020202020202020202" +
-		"020202020202020202030303030303030303030303030303030303030303030303030303030303030310270000020203" +
-		"000001010203"
 	config := TransactionV1Config(TransactionConfig{}.WithComputeUnitLimit(10_000))
 	payer, recipient := pubkeyRepeat(1), pubkeyRepeat(2)
 	ix := NewInstruction(pubkeyRepeat(3), AccountMetaSlice{
@@ -86,30 +94,22 @@ func TestV2_ReferenceMessages(t *testing.T) {
 		opts []TransactionOption
 		hex  string
 	}{
-		{
-			name: "legacy",
-			hex: "010001030101010101010101010101010101010101010101010101010101010101010101020202020202020202020202" +
-				"020202020202020202020202020202020202020203030303030303030303030303030303030303030303030303030303" +
-				"030303030404040404040404040404040404040404040404040404040404040404040404010202000103010203",
-		},
+		{name: "legacy", hex: legacyMessage},
 		{
 			name: "v0",
 			opts: []TransactionOption{TransactionAddressTables(map[PublicKey]PublicKeySlice{pubkeyRepeat(5): {recipient}})},
-			hex: "800100010201010101010101010101010101010101010101010101010101010101010101010303030303030303030303" +
-				"030303030303030303030303030303030303030303040404040404040404040404040404040404040404040404040404" +
-				"040404040401010200020301020301050505050505050505050505050505050505050505050505050505050505050501" +
-				"0000",
+			hex:  v0Message,
 		},
-		{name: "v1", opts: []TransactionOption{config}, hex: "81" + v1Body},
+		{name: "v1", opts: []TransactionOption{config}, hex: v1Message},
 		{
 			name: "v2_config_last",
 			opts: []TransactionOption{TransactionMessageVersion(MessageVersionV2), config},
-			hex:  "82" + v1Body,
+			hex:  v2Message,
 		},
 		{
 			name: "v2_config_first",
 			opts: []TransactionOption{config, TransactionMessageVersion(MessageVersionV2)},
-			hex:  "82" + v1Body,
+			hex:  v2Message,
 		},
 	}
 	for _, tc := range cases {
@@ -206,7 +206,7 @@ func TestV2_DecodeRejectsMalformedSignatures(t *testing.T) {
 		wantErr string
 	}{
 		{"unsupported_scheme", slices.Concat(ed25519Message, []byte{2}, make([]byte, 64)), "unsupported signature scheme: 2"},
-		{"trailing_bytes", slices.Concat(ed25519Message, v2KitEd25519Entry, []byte{1, 2, 3}), "3 trailing bytes"},
+		{"trailing_bytes", slices.Concat(ed25519Message, v2KitEd25519Entry, []byte{1, 2, 3}), "v2 transaction: 3 trailing bytes"},
 		{"mldsa_2000_bytes", slices.Concat(mldsaMessage, v2KitMLDSAEntry[:2000]), "typed signature 0"},
 		{"no_signatures", ed25519Message, "typed signature 0"},
 		{"mldsa_one_byte_short", slices.Concat(mldsaMessage, bytesRepeat(1, 3733)), "typed signature 0"},
@@ -335,6 +335,18 @@ func TestV2_PartialSignMixesSchemes(t *testing.T) {
 	}
 }
 
+func TestV2_FailedPartialSignChangesNothing(t *testing.T) {
+	tx := v2UnsignedTx(t, v2KitMessage(v1TestPayerKey.PublicKey(), v1TestSigner2Key.PublicKey()))
+	_, err := tx.PartialSign(func(key PublicKey) *PrivateKey {
+		if key == v1TestPayerKey.PublicKey() {
+			return &v1TestPayerKey
+		}
+		return &PrivateKey{}
+	})
+	require.ErrorContains(t, err, v1TestSigner2Key.PublicKey().String())
+	assert.Empty(t, tx.TypedSignatures())
+}
+
 // Port of blueshift-gg/solana-sdk 68650ae7 transaction/src/versioned/mod.rs
 // `v1_and_v2_signatures_are_not_interchangeable`.
 func TestV2_SignaturesNotValidForV1(t *testing.T) {
@@ -435,24 +447,33 @@ func TestV2_DecodeIntoReusedTransaction(t *testing.T) {
 	for i, wire := range [][]byte{v1, v2, v1, v2, legacy} {
 		require.NoError(t, tx.UnmarshalWithDecoder(bin.NewBinDecoder(wire)))
 		assert.Equal(t, wire, mustMarshalTx(t, &tx), "transaction %d", i)
+		if tx.Message.version != MessageVersionV2 {
+			assert.Empty(t, tx.typedSignatures, "transaction %d", i)
+		}
 	}
+
+	// JSON has no v2 form, so its decoder does not clear the typed signatures.
+	require.NoError(t, tx.UnmarshalWithDecoder(bin.NewBinDecoder(v1)))
+	encoded, err := json.Marshal(tx)
+	require.NoError(t, err)
+	require.NoError(t, tx.UnmarshalWithDecoder(bin.NewBinDecoder(v2)))
+	require.NoError(t, json.Unmarshal(encoded, &tx))
+	assert.Equal(t, v1, mustMarshalTx(t, &tx))
+	require.NoError(t, tx.VerifySignatures())
 }
 
 func TestV2_RejectsMisplacedSignatures(t *testing.T) {
 	cases := []struct {
 		name    string
-		version MessageVersion
 		tx      Transaction
 		wantErr string
 	}{
-		{"v2_with_signatures", MessageVersionV2, Transaction{Signatures: make([]Signature, 1), typedSignatures: []TypedSignature{v2KitEd25519Signature}}, "Signatures must be empty"},
-		{"v1_with_typed_signatures", MessageVersionV1, Transaction{Signatures: make([]Signature, 1), typedSignatures: []TypedSignature{v2KitEd25519Signature}}, "require a v2 message"},
-		{"too_many", MessageVersionV2, Transaction{typedSignatures: []TypedSignature{v2KitEd25519Signature, v2KitEd25519Signature}}, "2 signatures but header requires 1"},
+		{"with_signatures", Transaction{Signatures: make([]Signature, 1), typedSignatures: []TypedSignature{v2KitEd25519Signature}}, "Signatures must be empty"},
+		{"too_many", Transaction{typedSignatures: []TypedSignature{v2KitEd25519Signature, v2KitEd25519Signature}}, "2 signatures but header requires 1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.tx.Message = v2UnsignedTx(t, v2KitMessage(v2KitEd25519Signer)).Message
-			tc.tx.Message.version = tc.version
 			_, err := tc.tx.MarshalBinary()
 			require.ErrorContains(t, err, tc.wantErr)
 			assert.True(t, IsSanitizeError(tc.tx.Sanitize()))
@@ -465,12 +486,12 @@ func TestV2_RejectedByOtherVersionsCodecs(t *testing.T) {
 	msg := v2UnsignedTx(t, message).Message
 
 	_, err := TransactionFromBytes(append([]byte{0}, message...))
-	require.ErrorContains(t, err, "invalid message version")
+	require.ErrorContains(t, err, "v2 message in a legacy/v0 transaction envelope")
 	require.ErrorContains(t, new(Message).UnmarshalV1(bin.NewBinDecoder(message)), "expected 0x81, got 0x82")
 	_, err = msg.MarshalV1()
 	require.ErrorContains(t, err, "cannot encode a v2 message")
 	_, err = msg.MarshalV0()
-	require.Error(t, err)
+	require.ErrorContains(t, err, "cannot encode a v2 message as v0; use MarshalBinary")
 	_, err = json.Marshal(Transaction{Message: msg})
 	require.ErrorContains(t, err, "use MarshalBinary")
 }
@@ -573,4 +594,93 @@ func TestV2_String(t *testing.T) {
 	assert.Contains(t, got, "TransactionConfig")
 	assert.Contains(t, got, "scheme 1: "+base58.Encode(bytesRepeat(9, 2420)))
 	assert.Contains(t, got, " "+base58.Encode(bytesRepeat(7, 64)))
+}
+
+func TestV2_MessageID(t *testing.T) {
+	for _, tc := range []struct{ name, message, id string }{
+		{"legacy", legacyMessage, "d2054d557329effb32b86bc7af058c28cc68d6df34207cbedda68b0d8e1f3242"},
+		{"v0", v0Message, "38ea2be94560b54d24513cbf14f117420119067ee5406e4eb0557d1682e4ac74"},
+		{"v1", v1Message, "63705e472420737f6eb598de74931caeb5d812981e798d593831413262153d96"},
+		{"v2", v2Message, v2ID},
+		// `test_txid_raw_message_vectors` of the same mod.rs.
+		{"empty", "", "794a539e81ca6392362871431c3db146c088f025db658ed4d7047d6f7e4cf7b8"},
+		{"bytes 0 to 99", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60616263", "a14de2f4dc05db618d1cbcb7e247ef9cfec109242c40446040913046ab7ce418"},
+		// V2_MESSAGE_BYTES of anza-xyz/kit 66fa2db5
+		// packages/transactions/src/__tests__/signatures-test.ts.
+		{"kit v2", "820100010c00000002bf6b2c89f99cea06f82dcd853a190d13de86e61a6cf2c92bd576efafce15e9010324a12ff76a37120689bf781a4a3e42e77b903dfce24c7a548a5f0b4a7dfa202cf44873784402d706ef171cc45086b21330186d630e94c42e2428f0e34e01badb0000000000000000000000000000000000000000000000000000000000000000102700000000010002020c000001020000008096980000000000", "5e383dd9fc263b336ee30067bead1955379db7430ec85f495ec71fee9ba20b27"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := messageID(mustHex(t, tc.message))
+			assert.Equal(t, tc.id, hex.EncodeToString(id[:]))
+		})
+	}
+}
+
+// The v2 cases follow `getSignatureFromTransaction` in anza-xyz/kit
+// 66fa2db5 packages/transactions/src/__tests__/signatures-test.ts.
+func TestLookupSignature(t *testing.T) {
+	first, second := Signature(bytesRepeat(9, 64)), Signature(bytesRepeat(7, 64))
+	key := func(id string) Signature {
+		return Signature(mustHex(t, id+strings.Repeat("ff", 32)))
+	}
+	var parsed Signature
+	require.NoError(t, parsed.UnmarshalText([]byte(v2ID)))
+	require.Equal(t, key(v2ID), parsed)
+
+	for _, tc := range []struct {
+		name       string
+		message    string
+		signatures []Signature
+		typed      []TypedSignature
+		want       Signature
+		wantErr    error
+	}{
+		{name: "legacy", message: legacyMessage, signatures: []Signature{first, second}, want: first},
+		{name: "v0", message: v0Message, signatures: []Signature{first, second}, want: first},
+		{name: "v1", message: v1Message, signatures: []Signature{first, second}, want: first},
+		{name: "v1 without signatures", message: v1Message, wantErr: ErrFeePayerSignatureMissing},
+		{name: "v1 not signed by the fee payer", message: v1Message, signatures: []Signature{{}, second}, wantErr: ErrFeePayerSignatureMissing},
+		{name: "v2", message: v2Message, typed: []TypedSignature{{Signature: first[:]}}, want: key(v2ID)},
+		{
+			name:    "v2 with ML-DSA-44",
+			message: v2Message,
+			typed:   []TypedSignature{v2KitMLDSASignature},
+			want:    key(v2ID),
+		},
+		{
+			name:    "v2 with zero ML-DSA-44 signature",
+			message: v2Message,
+			typed: []TypedSignature{{
+				Scheme: SignatureSchemeMLDSA44, Bump: 254, PublicKey: bytesRepeat(8, 1312), Signature: make([]byte, 2420),
+			}},
+			want: key(v2ID),
+		},
+		{name: "v2 without signatures", message: v2Message, wantErr: ErrFeePayerSignatureMissing},
+		{name: "v2 not signed by the fee payer", message: v2Message, typed: []TypedSignature{{Signature: make([]byte, 64)}}, wantErr: ErrFeePayerSignatureMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := v2UnsignedTx(t, mustHex(t, tc.message))
+			tx.Signatures = tc.signatures
+			for i, sig := range tc.typed {
+				require.NoError(t, tx.SetTypedSignature(i, sig))
+			}
+
+			got, err := tx.LookupSignature()
+
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLookupSignature_ReturnsEncodeError(t *testing.T) {
+	tx := v2UnsignedTx(t, mustHex(t, v2Message))
+	tx.Message.AddressTableLookups = MessageAddressTableLookupSlice{{}}
+
+	_, err := tx.LookupSignature()
+	require.ErrorIs(t, err, ErrFeePayerSignatureMissing)
+
+	require.NoError(t, tx.SetTypedSignature(0, TypedSignature{Signature: bytesRepeat(9, 64)}))
+	_, err = tx.LookupSignature()
+	require.ErrorContains(t, err, "address table lookups")
 }

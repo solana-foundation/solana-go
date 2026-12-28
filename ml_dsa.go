@@ -22,9 +22,10 @@ import (
 )
 
 // MLDSA44PrivateKey signs v2 transactions with ML-DSA-44. It is safe for
-// concurrent use.
+// concurrent use. Create it with [NewMLDSA44PrivateKey]; the zero value is not
+// usable.
 //
-// Experimental: SIMD-0759 is not final and not active on mainnet.
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 type MLDSA44PrivateKey struct {
 	key     func() *mldsa.PrivateKey // a func, because fmt and spew follow a pointer and print the secret
 	address PublicKey
@@ -34,6 +35,8 @@ type MLDSA44PrivateKey struct {
 // NewMLDSA44PrivateKey derives a key from a 32-byte secret seed, which must come
 // from crypto/rand. It fails for a seed of another length. The seed is not the
 // seed xi of FIPS 204: as in the Rust SDK, it is hashed first to get xi.
+//
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 func NewMLDSA44PrivateKey(seed []byte) (*MLDSA44PrivateKey, error) {
 	if len(seed) != 32 {
 		return nil, fmt.Errorf("an ML-DSA-44 seed has 32 bytes, got %d", len(seed))

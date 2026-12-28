@@ -168,7 +168,7 @@ func (m *Message) sanitizeV0() error {
 // Ported from solana-sdk message/src/versions/v1/message.rs validate() (+ #699 heap bounds).
 func (m *Message) sanitizeV1(limits V1Limits) error {
 	if len(m.AddressTableLookups) > 0 {
-		return newSanitizeError("v1 messages do not support address table lookups (got %d)", len(m.AddressTableLookups))
+		return newSanitizeError("v%d messages do not support address table lookups (got %d)", m.version-1, len(m.AddressTableLookups))
 	}
 	if int(m.Header.NumRequiredSignatures) > limits.MaxSignatures {
 		return newSanitizeError("too many signatures: required_signatures(%d) > max %d", m.Header.NumRequiredSignatures, limits.MaxSignatures)

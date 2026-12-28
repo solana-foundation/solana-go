@@ -19,7 +19,6 @@ import (
 	"errors"
 
 	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/internal/txid"
 	"github.com/gagliardetto/solana-go/rpc"
 )
 
@@ -189,9 +188,5 @@ func feePayerSignature(tx *solana.Transaction) (solana.Signature, error) {
 	if tx == nil {
 		return solana.Signature{}, errors.New("confirmation: transaction is nil")
 	}
-	signature, err := txid.Signature(tx)
-	if err == nil && signature.IsZero() {
-		err = ErrFeePayerSignatureMissing
-	}
-	return signature, err
+	return tx.LookupSignature()
 }

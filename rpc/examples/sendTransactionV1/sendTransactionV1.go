@@ -54,9 +54,10 @@ func main() {
 		panic(fmt.Errorf("get blockhash: %w", err))
 	}
 
-	// Inline compute budget: unset CU limit means 0; PriorityFee is total lamports.
+	// Inline compute budget: an unset limit means 0; PriorityFee is total lamports.
 	config := solana.TransactionConfig{}.
 		WithComputeUnitLimit(20_000).
+		WithLoadedAccountsDataSizeLimit(64 << 10).
 		WithPriorityFee(1_000)
 
 	tx, err := solana.NewTransaction(

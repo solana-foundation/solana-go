@@ -26,6 +26,9 @@ type GetParsedTransactionResult struct {
 	Version     TransactionVersion `json:"version"`
 }
 
+// GetParsedTransaction returns a confirmed transaction with the instructions
+// parsed by the node. It does not support v2 transactions: fetch them with
+// [Client.GetTransaction] and the base64 encoding.
 func (cl *Client) GetParsedTransaction(
 	ctx context.Context,
 	txSig solana.Signature,

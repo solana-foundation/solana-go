@@ -42,7 +42,7 @@ go test ./rpc/ws/ -race -count=1 -run 'TestName'
 - **`base58`** is the codec, with AVX2 assembly on amd64. The `purego` build tag turns the assembly off, so test a change there with and without `-tags purego`.
 - **`bip39`, `vault`, `cli`, `cmd/slnc`**: mnemonics, the key vault and the `slnc` command line tool. **`text`, `diff`, `zap-box`**: pretty-printing, diff and logging helpers.
 
-The root package imports only `base58`, `bip39` and `text` from this module. `rpc` and every program package import the root package, so the root package can never import them.
+The root package imports only `base58`, `bip39`, `internal/blake3` and `text` from this module. `rpc` and every program package import the root package, so the root package can never import them.
 
 Binary encoding goes through [`github.com/gagliardetto/binary`](https://github.com/gagliardetto/binary), which has the bin, borsh and compact-u16 encoders and decoders. Types implement `MarshalWithEncoder` and `UnmarshalWithDecoder`.
 

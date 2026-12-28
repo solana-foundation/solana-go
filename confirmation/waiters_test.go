@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/internal/txid"
 	"github.com/gagliardetto/solana-go/programs/system"
 	"github.com/gagliardetto/solana-go/rpc"
 )
@@ -238,7 +237,7 @@ func signAsV2(t *testing.T, tx *solana.Transaction) solana.Signature {
 	require.NoError(t, err)
 	tx.Signatures = nil
 	require.NoError(t, tx.SetTypedSignature(0, solana.TypedSignature{Signature: testSignature[:]}))
-	id, err := txid.Signature(tx)
+	id, err := tx.LookupSignature()
 	require.NoError(t, err)
 	return id
 }

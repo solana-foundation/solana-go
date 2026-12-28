@@ -102,7 +102,7 @@ const (
 	MessageVersionV0     MessageVersion = 1 // v0
 	MessageVersionV1     MessageVersion = 2 // v1 (SIMD-0385)
 	// MessageVersionV2 is v2 (SIMD-0759): a v1 message whose transaction has typed signatures.
-	// Experimental: SIMD-0759 is not final and not active on mainnet.
+	// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 	MessageVersionV2 MessageVersion = 3
 )
 
@@ -168,11 +168,11 @@ func (m *Message) SetVersion(version MessageVersion) (*Message, error) {
 	switch version {
 	case MessageVersionV0, MessageVersionLegacy:
 		if !m.TransactionConfig.IsEmpty() {
-			return nil, fmt.Errorf("message has a TransactionConfig, which only v1 encodes; clear it before setting version %d", version)
+			return nil, fmt.Errorf("message has a TransactionConfig, which only v1 and v2 encode; clear it before setting version %d", version)
 		}
 	case MessageVersionV1, MessageVersionV2:
 		if len(m.AddressTableLookups) > 0 {
-			return nil, fmt.Errorf("v1 messages do not support address table lookups (got %d)", len(m.AddressTableLookups))
+			return nil, fmt.Errorf("v%d messages do not support address table lookups (got %d)", version-1, len(m.AddressTableLookups))
 		}
 	default:
 		return nil, fmt.Errorf("invalid message version: %d", version)
@@ -452,7 +452,7 @@ func (mx *Message) MarshalLegacy() ([]byte, error) {
 // MarshalV0 encodes the message as v0 (0x80 prefix included); it fails for v1 and v2.
 func (mx *Message) MarshalV0() ([]byte, error) {
 	if mx.hasV1Layout() {
-		return nil, fmt.Errorf("cannot encode a v1 message as v0; use MarshalV1")
+		return nil, fmt.Errorf("cannot encode a v%d message as v0; use MarshalBinary", mx.version-1)
 	}
 	// Wire prefix: messageVersionPrefix (0x80) | version 0.
 	const solanaVersion = byte(0)

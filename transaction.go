@@ -102,7 +102,7 @@ func TransactionFromBytes(data []byte) (*Transaction, error) {
 		return nil, err
 	}
 	if tx.Message.hasV1Layout() && decoder.Remaining() > 0 {
-		return nil, fmt.Errorf("v1 transaction: %d trailing bytes after signatures", decoder.Remaining())
+		return nil, fmt.Errorf("v%d transaction: %d trailing bytes after signatures", tx.Message.version-1, decoder.Remaining())
 	}
 	return tx, nil
 }
@@ -307,15 +307,15 @@ func NewTransaction(instructions []Instruction, recentBlockHash Hash, opts ...Tr
 	switch options.version {
 	case MessageVersionLegacy, MessageVersionV0:
 		if !options.config.IsEmpty() {
-			return nil, fmt.Errorf("TransactionV1Config requires MessageVersionV1 (got version %d)", options.version)
+			return nil, fmt.Errorf("TransactionV1Config requires MessageVersionV1 or MessageVersionV2 (got version %d)", options.version)
 		}
 	case MessageVersionV1, MessageVersionV2:
 		if len(options.addressTables) > 0 {
-			return nil, fmt.Errorf("v1 transactions do not support address lookup tables; drop TransactionAddressTables or use v0")
+			return nil, fmt.Errorf("v%d transactions do not support address lookup tables; drop TransactionAddressTables or use v0", options.version-1)
 		}
 		for i, ix := range instructions {
 			if ix.ProgramID().Equals(ComputeBudget) {
-				return nil, fmt.Errorf("instruction %d: ComputeBudget instructions are no-ops in v1 transactions; use TransactionV1Config", i)
+				return nil, fmt.Errorf("instruction %d: ComputeBudget instructions are no-ops in v%d transactions; use TransactionV1Config", i, options.version-1)
 			}
 		}
 	default:
@@ -610,7 +610,7 @@ func NewTransaction(instructions []Instruction, recentBlockHash Hash, opts ...Tr
 			limits = *options.v1Limits
 		}
 		if err := message.sanitizeV1(limits); err != nil {
-			return nil, fmt.Errorf("v1 transaction: %w", err)
+			return nil, fmt.Errorf("v%d transaction: %w", options.version-1, err)
 		}
 	}
 
@@ -723,7 +723,7 @@ func (tx *Transaction) UnmarshalWithDecoder(decoder *bin.Decoder) (err error) {
 		}
 		// v1 or v2 message in a legacy/v0 envelope is malformed (upstream #566).
 		if tx.Message.hasV1Layout() {
-			return fmt.Errorf("invalid message version: v1 message in a legacy/v0 transaction envelope")
+			return fmt.Errorf("invalid message version: v%d message in a legacy/v0 transaction envelope", tx.Message.version-1)
 		}
 	}
 	return nil
@@ -736,7 +736,7 @@ func (tx *Transaction) unmarshalV1(decoder *bin.Decoder) error {
 	}
 	numSignatures := int(tx.Message.Header.NumRequiredSignatures)
 	if numSignatures > len(tx.Message.AccountKeys) {
-		return fmt.Errorf("v1 transaction: header requires %d signatures but only %d account keys", numSignatures, len(tx.Message.AccountKeys))
+		return fmt.Errorf("v%d transaction: header requires %d signatures but only %d account keys", tx.Message.version-1, numSignatures, len(tx.Message.AccountKeys))
 	}
 	if tx.Message.version == MessageVersionV2 {
 		tx.Signatures = nil
@@ -809,6 +809,8 @@ func (tx *Transaction) PartialSign(getter privateKeyGetter) (out []Signature, er
 	return tx.Signatures, nil
 }
 
+// Sign is PartialSign for all signers: it fails, and signs nothing, when the
+// getter has no key for one of them. It returns nil for a v2 transaction.
 func (tx *Transaction) Sign(getter privateKeyGetter) (out []Signature, err error) {
 	signerKeys := tx.Message.signerKeys()
 	for _, key := range signerKeys {

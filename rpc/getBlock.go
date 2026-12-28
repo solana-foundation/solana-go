@@ -69,6 +69,8 @@ var (
 	MaxSupportedTransactionVersion1 uint64 = 1
 	// MaxSupportedTransactionVersion2 allows v2 transactions. Request base64 with
 	// it: the JSON form of v2 transactions is not decoded.
+	//
+	// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 	MaxSupportedTransactionVersion2 uint64 = 2
 )
 
@@ -170,6 +172,10 @@ type GetBlockResult struct {
 	NumRewardPartitions *uint64 `json:"numRewardPartitions"`
 }
 
+// GetParsedBlockWithOpts returns a confirmed block with the instructions parsed
+// by the node. It does not support v2 transactions: one of them fails the whole
+// block or is returned without its version. Use [Client.GetBlockWithOpts] with the
+// base64 encoding for them.
 func (cl *Client) GetParsedBlockWithOpts(
 	ctx context.Context,
 	slot uint64,

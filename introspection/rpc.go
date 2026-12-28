@@ -77,7 +77,8 @@ func WalkTransactionWithMeta(tx *rpc.TransactionWithMeta) ([]*Instruction, error
 // Fetch the transactions with full transaction details in the json, base58,
 // base64 or base64+zstd encoding. The jsonParsed encoding returns
 // ErrJSONParsedUnsupported, and other transaction details return
-// ErrUnrecognizedTransaction.
+// ErrUnrecognizedTransaction. v2 transactions need base64 or base64+zstd: the
+// result has no version, so they are not detected in the json encoding.
 func WalkTransactionForAddress(tx *rpc.TransactionForAddress) ([]*Instruction, error) {
 	if tx == nil {
 		return nil, fmt.Errorf("%w: no transaction", ErrUnrecognizedTransaction)

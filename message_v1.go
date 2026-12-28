@@ -227,28 +227,28 @@ func (mx *Message) MarshalV1() ([]byte, error) {
 
 func (mx *Message) marshalV1(version MessageVersion) ([]byte, error) {
 	if len(mx.AddressTableLookups) > 0 {
-		return nil, fmt.Errorf("v1 messages do not support address table lookups (got %d)", len(mx.AddressTableLookups))
+		return nil, fmt.Errorf("v%d messages do not support address table lookups (got %d)", version-1, len(mx.AddressTableLookups))
 	}
 	if len(mx.AccountKeys) > maxV1WireCount {
-		return nil, fmt.Errorf("v1 message: too many account keys (%d), max %d", len(mx.AccountKeys), maxV1WireCount)
+		return nil, fmt.Errorf("v%d message: too many account keys (%d), max %d", version-1, len(mx.AccountKeys), maxV1WireCount)
 	}
 	if len(mx.Instructions) > maxV1WireCount {
-		return nil, fmt.Errorf("v1 message: too many instructions (%d), max %d", len(mx.Instructions), maxV1WireCount)
+		return nil, fmt.Errorf("v%d message: too many instructions (%d), max %d", version-1, len(mx.Instructions), maxV1WireCount)
 	}
 	for i := range mx.Instructions {
 		ix := &mx.Instructions[i]
 		if ix.ProgramIDIndex > maxV1WireCount {
-			return nil, fmt.Errorf("v1 message: instruction %d: program_id_index %d does not fit in a byte", i, ix.ProgramIDIndex)
+			return nil, fmt.Errorf("v%d message: instruction %d: program_id_index %d does not fit in a byte", version-1, i, ix.ProgramIDIndex)
 		}
 		if len(ix.Accounts) > maxV1WireCount {
-			return nil, fmt.Errorf("v1 message: instruction %d: too many accounts (%d), max %d", i, len(ix.Accounts), maxV1WireCount)
+			return nil, fmt.Errorf("v%d message: instruction %d: too many accounts (%d), max %d", version-1, i, len(ix.Accounts), maxV1WireCount)
 		}
 		if len(ix.Data) > maxV1InstructionDataLen {
-			return nil, fmt.Errorf("v1 message: instruction %d: data too large (%d bytes), max %d", i, len(ix.Data), maxV1InstructionDataLen)
+			return nil, fmt.Errorf("v%d message: instruction %d: data too large (%d bytes), max %d", version-1, i, len(ix.Data), maxV1InstructionDataLen)
 		}
 		for j, idx := range ix.Accounts {
 			if idx > maxV1WireCount {
-				return nil, fmt.Errorf("v1 message: instruction %d: account index %d (%d) does not fit in a byte", i, j, idx)
+				return nil, fmt.Errorf("v%d message: instruction %d: account index %d (%d) does not fit in a byte", version-1, i, j, idx)
 			}
 		}
 	}
@@ -306,7 +306,7 @@ func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (er
 		return fmt.Errorf("failed to read message version prefix: %w", err)
 	}
 	if expected := messageVersionPrefix | byte(version-1); prefix != expected {
-		return fmt.Errorf("invalid v1 message version prefix: expected 0x%02x, got 0x%02x", expected, prefix)
+		return fmt.Errorf("invalid v%d message version prefix: expected 0x%02x, got 0x%02x", version-1, expected, prefix)
 	}
 	mx.version = version
 	mx.AddressTableLookups = nil
@@ -315,7 +315,7 @@ func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (er
 	mx.TransactionConfig = TransactionConfig{}
 
 	if decoder.Remaining() < fixedHeaderSizeV1 {
-		return fmt.Errorf("v1 message: buffer too small: need at least %d bytes for the fixed header, have %d", fixedHeaderSizeV1, decoder.Remaining())
+		return fmt.Errorf("v%d message: buffer too small: need at least %d bytes for the fixed header, have %d", version-1, fixedHeaderSizeV1, decoder.Remaining())
 	}
 	if mx.Header.NumRequiredSignatures, err = decoder.ReadUint8(); err != nil {
 		return fmt.Errorf("unable to decode mx.Header.NumRequiredSignatures: %w", err)
@@ -329,7 +329,7 @@ func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (er
 
 	rawMask, err := decoder.ReadUint32(bin.LE)
 	if err != nil {
-		return fmt.Errorf("unable to decode v1 config mask: %w", err)
+		return fmt.Errorf("unable to decode v%d config mask: %w", version-1, err)
 	}
 	mask := TransactionConfigMask(rawMask)
 	if mask.HasUnknownBits() || mask.HasInvalidPriorityFeeBits() {
@@ -359,7 +359,7 @@ func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (er
 	}
 
 	if mask.SizeOfConfig() > decoder.Remaining() {
-		return fmt.Errorf("v1 message: buffer too small for config values: need %d bytes, have %d", mask.SizeOfConfig(), decoder.Remaining())
+		return fmt.Errorf("v%d message: buffer too small for config values: need %d bytes, have %d", version-1, mask.SizeOfConfig(), decoder.Remaining())
 	}
 	if mask.HasPriorityFee() {
 		v, err := decoder.ReadUint64(bin.LE)

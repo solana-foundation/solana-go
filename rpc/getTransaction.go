@@ -130,7 +130,9 @@ func (wrap *TransactionResultEnvelope) UnmarshalJSON(data []byte) error {
 	case '{':
 		// It's JSON, most likely.
 		{
-			return json.Unmarshal(data, &wrap.asParsedTransaction)
+			if err := json.Unmarshal(data, &wrap.asParsedTransaction); err != nil {
+				return fmt.Errorf("cannot decode the JSON transaction (a v2 transaction needs the base64 encoding): %w", err)
+			}
 		}
 	default:
 		return fmt.Errorf("unknown kind: %v", data)

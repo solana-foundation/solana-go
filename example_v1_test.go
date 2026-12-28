@@ -30,9 +30,10 @@ func ExampleNewTransaction_v1() {
 		[]solana.Instruction{ix},
 		blockhash,
 		solana.TransactionPayer(payer),
-		// Selects v1; unset CU limit means 0, PriorityFee is total lamports.
+		// Selects v1; an unset limit means 0, PriorityFee is total lamports.
 		solana.TransactionV1Config(solana.TransactionConfig{}.
 			WithComputeUnitLimit(20_000).
+			WithLoadedAccountsDataSizeLimit(64<<10).
 			WithPriorityFee(1_000)),
 	)
 	if err != nil {

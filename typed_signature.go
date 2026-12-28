@@ -15,18 +15,26 @@
 package solana
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"slices"
 
 	"filippo.io/mldsa"
 	bin "github.com/gagliardetto/binary"
+
+	"github.com/gagliardetto/solana-go/internal/blake3"
 )
 
 // SignatureScheme is the scheme byte of a signature in a v2 transaction
 // (SIMD-0759).
+//
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 type SignatureScheme uint8
 
+// The signature schemes of v2 transactions.
+//
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 const (
 	// SignatureSchemeEd25519 has no bump, no public key and a 64-byte signature.
 	SignatureSchemeEd25519 SignatureScheme = 0
@@ -37,10 +45,18 @@ const (
 
 // ErrUnsupportedSignatureScheme is returned for a signature scheme that this
 // package does not know.
+//
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 var ErrUnsupportedSignatureScheme = errors.New("unsupported signature scheme")
+
+// ErrFeePayerSignatureMissing is returned by [Transaction.LookupSignature] when
+// the fee payer has not signed the transaction.
+var ErrFeePayerSignatureMissing = errors.New("transaction is not signed by its fee payer")
 
 // TypedSignature is one signature of a v2 transaction (SIMD-0759). The scheme
 // decides the lengths of its fields.
+//
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 type TypedSignature struct {
 	Scheme    SignatureScheme
 	Bump      uint8  // zero for Ed25519
@@ -53,7 +69,7 @@ func (s SignatureScheme) lengths() (publicKey, signature int, err error) {
 	case SignatureSchemeEd25519:
 		return 0, SignatureLength, nil
 	case SignatureSchemeMLDSA44:
-		return 1312, 2420, nil
+		return mldsa.MLDSA44PublicKeySize, mldsa.MLDSA44SignatureSize, nil
 	default:
 		return 0, 0, fmt.Errorf("%w: %d", ErrUnsupportedSignatureScheme, s)
 	}
@@ -104,6 +120,8 @@ func (sig *TypedSignature) unmarshal(decoder *bin.Decoder) error {
 // empty until the transaction is signed or decoded. After that, a signer that
 // has not signed has an Ed25519 entry with 64 zero bytes. The entries of a
 // legacy, v0 or v1 transaction are its Signatures.
+//
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 func (tx *Transaction) TypedSignatures() []TypedSignature {
 	if tx.Message.version != MessageVersionV2 {
 		out := make([]TypedSignature, len(tx.Signatures))
@@ -119,10 +137,45 @@ func (tx *Transaction) TypedSignatures() []TypedSignature {
 	return out
 }
 
+// LookupSignature returns the value to pass to RPC methods and subscriptions to
+// find the transaction, the same value that SendTransaction returns: the first
+// signature, or for v2 (SIMD-0759) the 32 bytes of the transaction ID and 32
+// bytes of 0xff. For v2, hex.EncodeToString(sig[:32]) is the ID. It returns
+// [ErrFeePayerSignatureMissing] when the fee payer has not signed, and an error
+// when a v2 message does not encode.
+//
+// The v2 value is experimental: SIMD-0759 is not final and not active on mainnet.
+func (tx *Transaction) LookupSignature() (Signature, error) {
+	entries := tx.TypedSignatures()
+	if len(entries) == 0 || bytes.Equal(entries[0].Signature, make([]byte, SignatureLength)) {
+		return Signature{}, ErrFeePayerSignatureMissing
+	}
+	if tx.Message.version != MessageVersionV2 {
+		return Signature(entries[0].Signature), nil
+	}
+	message, err := tx.Message.MarshalBinary()
+	if err != nil {
+		return Signature{}, err
+	}
+	return signatureFromID(messageID(message)), nil
+}
+
+// signatureFromID returns the Signature that holds the ID of a v2 transaction.
+func signatureFromID(id [32]byte) Signature {
+	return Signature(slices.Concat(id[:], bytes.Repeat([]byte{0xff}, 32)))
+}
+
+// messageID returns the ID of the transaction with the encoded message.
+func messageID(message []byte) [32]byte {
+	return blake3.Sum256(slices.Concat([]byte("solana-tx-message-v1"), message))
+}
+
 // SetTypedSignature stores a copy of sig for signer i of a v2 transaction. It
 // does not verify the signature. It fails, and changes nothing, when the
 // message is not v2, i is not a required signer, the scheme is unknown
-// (ErrUnsupportedSignatureScheme) or a field does not fit the scheme.
+// ([ErrUnsupportedSignatureScheme]) or a field does not fit the scheme.
+//
+// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 func (tx *Transaction) SetTypedSignature(i int, sig TypedSignature) error {
 	if tx.Message.version != MessageVersionV2 {
 		return fmt.Errorf("typed signatures require a v2 message")
@@ -158,12 +211,8 @@ func (tx *Transaction) paddedTypedSignatures() []TypedSignature {
 }
 
 func (tx *Transaction) checkSignatureFields() error {
-	if tx.Message.version == MessageVersionV2 {
-		if len(tx.Signatures) > 0 {
-			return newSanitizeError("v2 transaction: Signatures must be empty; use SetTypedSignature")
-		}
-	} else if len(tx.typedSignatures) > 0 {
-		return newSanitizeError("typed signatures require a v2 message")
+	if tx.Message.version == MessageVersionV2 && len(tx.Signatures) > 0 {
+		return newSanitizeError("v2 transaction: Signatures must be empty; use SetTypedSignature")
 	}
 	return nil
 }

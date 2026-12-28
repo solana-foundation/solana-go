@@ -22,7 +22,6 @@ import (
 
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/confirmation"
-	"github.com/gagliardetto/solana-go/internal/txid"
 	"github.com/gagliardetto/solana-go/rpc"
 	"github.com/gagliardetto/solana-go/rpc/jsonrpc"
 	"github.com/gagliardetto/solana-go/rpc/ws"
@@ -371,12 +370,9 @@ func prepareSend(transaction *solana.Transaction, commitment rpc.CommitmentType)
 	if transaction == nil {
 		return solana.Signature{}, "", errors.New("sendandconfirmtransaction: transaction is nil")
 	}
-	signature, err := txid.Signature(transaction)
+	signature, err := transaction.LookupSignature()
 	if err != nil {
 		return solana.Signature{}, "", err
-	}
-	if signature.IsZero() {
-		return solana.Signature{}, "", confirmation.ErrFeePayerSignatureMissing
 	}
 	commitment, err = normalizeCommitment(commitment)
 	return signature, commitment, err
