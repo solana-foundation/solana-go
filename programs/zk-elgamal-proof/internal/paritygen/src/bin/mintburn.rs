@@ -1,5 +1,6 @@
-//! Emits the spl-token-2022-interface confidential mint/burn instruction
-//! encodings for the go token-2022 package to check itself against.
+//! Emits the spl-token-2022-interface confidential mint/burn, pausable and
+//! permissioned burn instruction encodings for the go token-2022 package to
+//! check itself against.
 //!
 //! Regenerate the vectors with:
 //! cargo run --bin mintburn > ../../../token-2022/testdata/confidential_mint_burn_rust_parity.json
@@ -12,7 +13,10 @@ use {
         auth_encryption::PodAeCiphertext,
         elgamal::{PodElGamalCiphertext, PodElGamalPubkey},
     },
-    spl_token_2022_interface::extension::confidential_mint_burn::instruction as cmb,
+    spl_token_2022_interface::extension::{
+        confidential_mint_burn::instruction as cmb, pausable::instruction as pausable,
+        permissioned_burn::instruction as permissioned_burn,
+    },
     spl_token_confidential_transfer_proof_extraction::instruction::ProofLocation,
 };
 
@@ -21,10 +25,14 @@ const MINT: u8 = 11;
 const AUTHORITY: u8 = 13;
 const SIGNER_1: u8 = 14;
 const SIGNER_2: u8 = 15;
+const BURN_AUTHORITY: u8 = 16;
 const CONTEXT_SINGLE: u8 = 20;
 const CONTEXT_EQUALITY: u8 = 21;
 const CONTEXT_VALIDITY: u8 = 22;
 const CONTEXT_RANGE: u8 = 25;
+
+const AMOUNT: u64 = 0x1122334455667788;
+const DECIMALS: u8 = 9;
 
 fn main() {
     let id = spl_token_2022_interface::id();
@@ -33,6 +41,7 @@ fn main() {
     let authority = addr(AUTHORITY);
     let signer_1 = addr(SIGNER_1);
     let signer_2 = addr(SIGNER_2);
+    let burn_authority = addr(BURN_AUTHORITY);
     let multisig: Vec<&Pubkey> = vec![&signer_1, &signer_2];
 
     let supply_elgamal_pubkey: PodElGamalPubkey = pod(1);
@@ -237,6 +246,90 @@ fn main() {
         emit(
             "apply_pending_burn_multisig",
             vec![cmb::apply_pending_burn(&id, &mint, &authority, &multisig).unwrap()],
+        ),
+        emit(
+            "pausable_initialize",
+            vec![pausable::initialize(&id, &mint, &authority).unwrap()],
+        ),
+        emit(
+            "permissioned_burn_initialize",
+            vec![permissioned_burn::initialize(&id, &mint, &burn_authority).unwrap()],
+        ),
+        emit(
+            "permissioned_burn",
+            vec![permissioned_burn::burn(
+                &id,
+                &token_account,
+                &mint,
+                &burn_authority,
+                &authority,
+                &[],
+                AMOUNT,
+            )
+            .unwrap()],
+        ),
+        emit(
+            "permissioned_burn_multisig",
+            vec![permissioned_burn::burn(
+                &id,
+                &token_account,
+                &mint,
+                &burn_authority,
+                &authority,
+                &multisig,
+                AMOUNT,
+            )
+            .unwrap()],
+        ),
+        emit(
+            "permissioned_burn_checked",
+            vec![permissioned_burn::burn_checked(
+                &id,
+                &token_account,
+                &mint,
+                &burn_authority,
+                &authority,
+                &[],
+                AMOUNT,
+                DECIMALS,
+            )
+            .unwrap()],
+        ),
+        emit(
+            "permissioned_burn_confidential_offset",
+            permissioned_burn::confidential_burn_with_split_proofs(
+                &id,
+                &token_account,
+                &mint,
+                &burn_authority,
+                &decryptable_supply,
+                &ciphertext_lo,
+                &ciphertext_hi,
+                &authority,
+                &[],
+                ProofLocation::InstructionOffset(offset(1), &equality),
+                ProofLocation::InstructionOffset(offset(2), &validity_3),
+                ProofLocation::InstructionOffset(offset(3), &range_u128),
+            )
+            .unwrap(),
+        ),
+        emit(
+            "permissioned_burn_confidential_context",
+            permissioned_burn::confidential_burn_with_split_proofs(
+                &id,
+                &token_account,
+                &mint,
+                &burn_authority,
+                &decryptable_supply,
+                &ciphertext_lo,
+                &ciphertext_hi,
+                &authority,
+                &multisig,
+                ProofLocation::ContextStateAccount(&addr(CONTEXT_EQUALITY)),
+                ProofLocation::ContextStateAccount(&addr(CONTEXT_VALIDITY)),
+                ProofLocation::ContextStateAccount(&addr(CONTEXT_RANGE)),
+            )
+            .unwrap(),
         ),
     ];
 

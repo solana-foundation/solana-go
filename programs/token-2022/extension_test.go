@@ -7,6 +7,8 @@ import (
 
 	ag_binary "github.com/gagliardetto/binary"
 	ag_solanago "github.com/gagliardetto/solana-go"
+	ag_format "github.com/gagliardetto/solana-go/text/format"
+	ag_treeout "github.com/gagliardetto/treeout"
 	ag_require "github.com/stretchr/testify/require"
 )
 
@@ -489,6 +491,8 @@ func TestRoundTrip_Pausable(t *testing.T) {
 
 		_, err = DecodeInstruction(nil, data[:len(data)-1])
 		ag_require.Error(t, err)
+		_, err = DecodeInstruction(nil, append(data, 1))
+		ag_require.Error(t, err)
 	})
 
 	t.Run("Initialize without authority", func(t *testing.T) {
@@ -524,6 +528,12 @@ func TestRoundTrip_Pausable(t *testing.T) {
 	})
 }
 
+func TestPausable_EncodeToTreeNoAccounts(t *testing.T) {
+	decoded, err := DecodeInstruction(nil, []byte{44, Pausable_Pause})
+	ag_require.NoError(t, err)
+	ag_require.NotPanics(t, func() { decoded.EncodeToTree(ag_treeout.New("")) })
+}
+
 func TestRoundTrip_PermissionedBurn(t *testing.T) {
 	authority := pubkeyOf(2)
 	inst := NewInitializePermissionedBurnInstruction(pubkeyOf(1))
@@ -546,6 +556,87 @@ func TestRoundTrip_PermissionedBurn(t *testing.T) {
 
 	_, err = DecodeInstruction(nil, data[:len(data)-1])
 	ag_require.Error(t, err)
+}
+
+func TestPermissionedBurn_DecodeInstruction(t *testing.T) {
+	builders := cmbBuilders()
+	builders["permissioned_burn_checked_multisig"] = func() ([]ag_solanago.Instruction, error) {
+		return builtOne(NewPermissionedBurnCheckedInstruction(
+			ctTokenAccount, ctMint, ctAddr(16), ctAuthority, ctMultisig, ctAmount, ctDecimals), nil)
+	}
+	for _, name := range []string{
+		"permissioned_burn_initialize",
+		"permissioned_burn",
+		"permissioned_burn_multisig",
+		"permissioned_burn_checked",
+		"permissioned_burn_checked_multisig",
+		"permissioned_burn_confidential_offset",
+		"permissioned_burn_confidential_context", // multisig
+	} {
+		t.Run(name, func(t *testing.T) {
+			instructions, err := builders[name]()
+			ag_require.NoError(t, err)
+			built := instructions[0].(*Instruction)
+			data, err := built.Data()
+			ag_require.NoError(t, err)
+
+			decoded, err := DecodeInstruction(built.Accounts(), data)
+			ag_require.NoError(t, err)
+			ag_require.Equal(t, built.Impl, decoded.Impl)
+			ag_require.Equal(t, built.Accounts(), decoded.Accounts())
+			reencoded, err := decoded.Data()
+			ag_require.NoError(t, err)
+			ag_require.Equal(t, data, reencoded)
+			ag_require.Equal(t, ctMint, decoded.Impl.(*PermissionedBurnExtension).GetMintAccount().PublicKey)
+
+			_, err = DecodeInstruction(nil, data[:len(data)-1])
+			ag_require.Error(t, err)
+			_, err = DecodeInstruction(nil, append(data, 1))
+			ag_require.Error(t, err)
+		})
+	}
+}
+
+func TestPermissionedBurn_Validate(t *testing.T) {
+	key, amount := pubkeyOf(9), uint64(1000)
+	accounts := NewPermissionedBurnInstruction(pubkeyOf(1), pubkeyOf(2), pubkeyOf(3), pubkeyOf(4), nil, amount).AccountMetaSlice
+	noSource := append(ag_solanago.AccountMetaSlice{nil}, accounts[1:]...)
+	noSigner := append(accounts[:3:3], ag_solanago.Meta(pubkeyOf(4)))
+
+	for _, tc := range []struct {
+		name string
+		inst interface{ Validate() error }
+		want string
+	}{
+		{"Initialize mint", &PermissionedBurnExtension{Authority: &key}, "accounts.Mint is not set"},
+		{"Initialize zero authority", NewInitializePermissionedBurnConfigInstruction(key, ag_solanago.PublicKey{}), "authority parameter must be non-zero"},
+		{"Pausable zero authority", NewInitializePausableConfigInstruction(key, ag_solanago.PublicKey{}), "authority parameter must be non-zero"},
+		{"Burn amount", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_Burn, AccountMetaSlice: accounts}, "amount parameter is not set"},
+		{"BurnChecked decimals", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_BurnChecked, Amount: &amount, AccountMetaSlice: accounts}, "decimals parameter is not set"},
+		{"Burn source", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_Burn, Amount: &amount, AccountMetaSlice: noSource}, "accounts.Source is not set"},
+		{"Burn mint", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_Burn, Amount: &amount, AccountMetaSlice: accounts[:1]}, "accounts.Mint is not set"},
+		{"Burn authority", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_Burn, Amount: &amount, AccountMetaSlice: accounts[:2]}, "accounts.PermissionedBurnAuthority is not set"},
+		{"Burn owner", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_Burn, Amount: &amount, AccountMetaSlice: accounts[:3]}, "accounts.Owner is not set"},
+		{"Burn signers", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_Burn, Amount: &amount, AccountMetaSlice: noSigner}, "accounts.Signers is not set"},
+		{"Burn too many signers", NewPermissionedBurnInstruction(key, key, key, key, make([]ag_solanago.PublicKey, 12), amount), "too many signers; got 12, but max is 11"},
+		{"ConfidentialBurn data", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_ConfidentialBurn, AccountMetaSlice: accounts}, "confidentialBurnData parameter is not set"},
+		{"ConfidentialBurn source", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_ConfidentialBurn, AccountMetaSlice: noSource}, "accounts.Source is not set"},
+		{"ConfidentialBurn mint", &PermissionedBurnExtension{SubInstruction: PermissionedBurn_ConfidentialBurn, AccountMetaSlice: accounts[:1]}, "accounts.Mint is not set"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ag_require.EqualError(t, tc.inst.Validate(), tc.want)
+		})
+	}
+}
+
+func TestPermissionedBurn_EncodeToTree(t *testing.T) {
+	decoded, err := DecodeInstruction(nil, concat([]byte{46, 1}, u64LE(1000)))
+	ag_require.NoError(t, err)
+	tree := ag_treeout.New("")
+	decoded.EncodeToTree(tree)
+	ag_require.Contains(t, tree.String(), ag_format.Instruction("PermissionedBurn.Burn"))
+	ag_require.Contains(t, tree.String(), ag_format.Param("Amount", uint64(1000)))
+	ag_require.NotContains(t, tree.String(), "Initialize")
 }
 
 func TestRoundTrip_InitializeNonTransferableMint(t *testing.T) {

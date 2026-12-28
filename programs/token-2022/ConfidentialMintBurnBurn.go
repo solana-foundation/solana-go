@@ -26,6 +26,46 @@ func NewConfidentialMintBurnBurnInstructions(
 	ciphertextValidityProofDataLocation zkprogram.ProofLocation[*proofdata.BatchedGroupedCiphertext3HandlesValidityProofData],
 	rangeProofDataLocation zkprogram.ProofLocation[*proofdata.BatchedRangeProofU128Data],
 ) ([]solana.Instruction, error) {
+	return confidentialBurnInstructions(tokenAccount, mint, nil, newDecryptableAvailableBalance,
+		burnAmountAuditorCiphertextLo, burnAmountAuditorCiphertextHi, authority, multisigSigners,
+		equalityProofDataLocation, ciphertextValidityProofDataLocation, rangeProofDataLocation)
+}
+
+// NewPermissionedBurnConfidentialBurnInstructions is [NewConfidentialMintBurnBurnInstructions]
+// with the signature of the permissioned burn authority. The program rejects the standard
+// confidential Burn while the mint has one.
+func NewPermissionedBurnConfidentialBurnInstructions(
+	tokenAccount solana.PublicKey,
+	mint solana.PublicKey,
+	permissionedBurnAuthority solana.PublicKey,
+	newDecryptableAvailableBalance encryption.AeCiphertext,
+	burnAmountAuditorCiphertextLo encryption.ElGamalCiphertext,
+	burnAmountAuditorCiphertextHi encryption.ElGamalCiphertext,
+	authority solana.PublicKey,
+	multisigSigners []solana.PublicKey,
+	equalityProofDataLocation zkprogram.ProofLocation[*proofdata.CiphertextCommitmentEqualityProofData],
+	ciphertextValidityProofDataLocation zkprogram.ProofLocation[*proofdata.BatchedGroupedCiphertext3HandlesValidityProofData],
+	rangeProofDataLocation zkprogram.ProofLocation[*proofdata.BatchedRangeProofU128Data],
+) ([]solana.Instruction, error) {
+	return confidentialBurnInstructions(tokenAccount, mint, &permissionedBurnAuthority, newDecryptableAvailableBalance,
+		burnAmountAuditorCiphertextLo, burnAmountAuditorCiphertextHi, authority, multisigSigners,
+		equalityProofDataLocation, ciphertextValidityProofDataLocation, rangeProofDataLocation)
+}
+
+// confidentialBurnInstructions builds the PermissionedBurn variant if permissionedBurnAuthority is set.
+func confidentialBurnInstructions(
+	tokenAccount solana.PublicKey,
+	mint solana.PublicKey,
+	permissionedBurnAuthority *solana.PublicKey,
+	newDecryptableAvailableBalance encryption.AeCiphertext,
+	burnAmountAuditorCiphertextLo encryption.ElGamalCiphertext,
+	burnAmountAuditorCiphertextHi encryption.ElGamalCiphertext,
+	authority solana.PublicKey,
+	multisigSigners []solana.PublicKey,
+	equalityProofDataLocation zkprogram.ProofLocation[*proofdata.CiphertextCommitmentEqualityProofData],
+	ciphertextValidityProofDataLocation zkprogram.ProofLocation[*proofdata.BatchedGroupedCiphertext3HandlesValidityProofData],
+	rangeProofDataLocation zkprogram.ProofLocation[*proofdata.BatchedRangeProofU128Data],
+) ([]solana.Instruction, error) {
 	accounts := solana.AccountMetaSlice{
 		solana.Meta(tokenAccount).WRITE(),
 		solana.Meta(mint).WRITE(),
@@ -66,14 +106,24 @@ func NewConfidentialMintBurnBurnInstructions(
 		RangeProofInstructionOffset:              rangeProofInstructionOffset,
 	}
 
-	inner := newConfidentialMintBurnSubInstruction(
-		ConfidentialMintBurn_Burn,
-		&data,
-		accounts,
-		authority,
-		multisigSigners,
-	)
-	burnInstruction, err := inner.ValidateAndBuild()
+	var burnInstruction *Instruction
+	if permissionedBurnAuthority == nil {
+		burnInstruction, err = newConfidentialMintBurnSubInstruction(
+			ConfidentialMintBurn_Burn,
+			&data,
+			accounts,
+			authority,
+			multisigSigners,
+		).ValidateAndBuild()
+	} else {
+		accounts = append(accounts, solana.Meta(*permissionedBurnAuthority).SIGNER())
+		accounts, signers := confidentialAuthorityAccounts(accounts, authority, multisigSigners)
+		burnInstruction, err = PermissionedBurnExtension{
+			SubInstruction:       PermissionedBurn_ConfidentialBurn,
+			ConfidentialBurnData: &data,
+			AccountMetaSlice:     append(accounts, signers...),
+		}.ValidateAndBuild()
+	}
 	if err != nil {
 		return nil, err
 	}

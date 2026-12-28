@@ -79,6 +79,9 @@ func (inst *PausableExtension) Validate() error {
 	if inst.SubInstruction == Pausable_Initialize && inst.Authority == nil {
 		return errors.New("authority parameter is not set")
 	}
+	if inst.SubInstruction == Pausable_Initialize && inst.Authority.IsZero() {
+		return errors.New("authority parameter must be non-zero")
+	}
 	if inst.SubInstruction == Pausable_Pause || inst.SubInstruction == Pausable_Resume {
 		if len(inst.Accounts) < 2 || inst.Accounts[1] == nil {
 			return errors.New("accounts.Authority is not set")
@@ -106,7 +109,7 @@ func (inst *PausableExtension) EncodeToTree(parent ag_treeout.Branches) {
 						}
 					})
 					instructionBranch.Child("Accounts").ParentFunc(func(accountsBranch ag_treeout.Branches) {
-						accountsBranch.Child(ag_format.Meta("     mint", inst.Accounts[0]))
+						accountsBranch.Child(ag_format.Meta("     mint", inst.Accounts.Get(0)))
 						if len(inst.Accounts) > 1 && inst.Accounts[1] != nil {
 							accountsBranch.Child(ag_format.Meta("authority", inst.Accounts[1]))
 						}
@@ -139,12 +142,15 @@ func (obj *PausableExtension) UnmarshalWithDecoder(decoder *ag_binary.Decoder) (
 			return err
 		}
 		obj.Authority = ag_solanago.PublicKeyFromBytes(v).ToPointer()
+		return rejectTrailingBytes(decoder)
 	}
 	return nil
 }
 
 // NewInitializePausableInstruction creates an instruction to initialize the pausable extension.
-// The authority is required: set it with [PausableExtension.SetAuthority] before building.
+//
+// Deprecated: use [NewInitializePausableConfigInstruction]. This one leaves the authority unset,
+// and the instruction is invalid without it.
 func NewInitializePausableInstruction(
 	mint ag_solanago.PublicKey,
 ) *PausableExtension {
@@ -155,6 +161,12 @@ func NewInitializePausableInstruction(
 	}
 	inst.Accounts[0] = ag_solanago.Meta(mint).WRITE()
 	return inst
+}
+
+// NewInitializePausableConfigInstruction creates an instruction to initialize the pausable extension.
+// The mint comes first, then the authority that can pause and resume it.
+func NewInitializePausableConfigInstruction(mint, authority ag_solanago.PublicKey) *PausableExtension {
+	return NewInitializePausableInstruction(mint).SetAuthority(authority)
 }
 
 func newPausableToggleInstruction(
