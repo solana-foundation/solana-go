@@ -22,6 +22,7 @@ import (
 
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/confirmation"
+	"github.com/gagliardetto/solana-go/internal/txid"
 	"github.com/gagliardetto/solana-go/rpc"
 	"github.com/gagliardetto/solana-go/rpc/jsonrpc"
 	"github.com/gagliardetto/solana-go/rpc/ws"
@@ -156,7 +157,8 @@ func WaitForConfirmation(
 // transaction is simulated at commitment, as in kit. The transaction is always
 // sent base64 encoded.
 //
-// It returns the signature of the transaction, also when waiting fails, and:
+// It returns the signature of the transaction (for v2, the transaction ID),
+// also when waiting fails, and:
 //
 //   - nil once the transaction reached commitment;
 //   - a *confirmation.TransactionError if it landed but failed;
@@ -203,7 +205,8 @@ func SendAndConfirmTransactionWithBlockhashLifetime(
 // transaction is simulated at commitment, as in kit. The transaction is always
 // sent base64 encoded.
 //
-// It returns the signature of the transaction, also when waiting fails, and:
+// It returns the signature of the transaction (for v2, the transaction ID),
+// also when waiting fails, and:
 //
 //   - nil once the transaction reached commitment;
 //   - a *confirmation.TransactionError if it landed but failed;
@@ -281,11 +284,10 @@ func sendAndConfirmWithBlockhashLifetime(
 	signatureConfirmation confirmation.RecentSignatureConfirmationFunc,
 	blockHeightExceedance confirmation.BlockHeightExceedanceFunc,
 ) (solana.Signature, error) {
-	commitment, err := prepareSend(transaction, commitment)
+	signature, commitment, err := prepareSend(transaction, commitment)
 	if err != nil {
 		return solana.Signature{}, err
 	}
-	signature := transaction.Signatures[0]
 	if _, err := send(ctx, rpcClient, transaction, commitment, opts); err != nil {
 		return signature, err
 	}
@@ -311,14 +313,13 @@ func sendAndConfirmDurableNonce(
 	signatureConfirmation confirmation.RecentSignatureConfirmationFunc,
 	nonceInvalidation confirmation.NonceInvalidationFunc,
 ) (solana.Signature, error) {
-	commitment, err := prepareSend(transaction, commitment)
+	signature, commitment, err := prepareSend(transaction, commitment)
 	if err != nil {
 		return solana.Signature{}, err
 	}
 	if _, ok := transaction.GetNonceAccount(); !ok {
 		return solana.Signature{}, confirmation.ErrNotDurableNonceTransaction
 	}
-	signature := transaction.Signatures[0]
 	if _, err := send(ctx, rpcClient, transaction, commitment, opts); err != nil {
 		return signature, err
 	}
@@ -365,15 +366,20 @@ func requestAndConfirmAirdrop(
 
 // prepareSend checks what can be checked before sending: the transaction must
 // be signed by its fee payer, and the commitment must be known. It returns the
-// commitment to wait for.
-func prepareSend(transaction *solana.Transaction, commitment rpc.CommitmentType) (rpc.CommitmentType, error) {
+// signature, or for v2 the transaction ID, and the commitment to wait for.
+func prepareSend(transaction *solana.Transaction, commitment rpc.CommitmentType) (solana.Signature, rpc.CommitmentType, error) {
 	if transaction == nil {
-		return "", errors.New("sendandconfirmtransaction: transaction is nil")
+		return solana.Signature{}, "", errors.New("sendandconfirmtransaction: transaction is nil")
 	}
-	if len(transaction.Signatures) == 0 || transaction.Signatures[0].IsZero() {
-		return "", confirmation.ErrFeePayerSignatureMissing
+	signature, err := txid.Signature(transaction)
+	if err != nil {
+		return solana.Signature{}, "", err
 	}
-	return normalizeCommitment(commitment)
+	if signature.IsZero() {
+		return solana.Signature{}, "", confirmation.ErrFeePayerSignatureMissing
+	}
+	commitment, err = normalizeCommitment(commitment)
+	return signature, commitment, err
 }
 
 // normalizeCommitment returns the commitment to wait for. Empty means
