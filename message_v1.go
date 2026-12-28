@@ -22,6 +22,7 @@ package solana
 //	| addresses | config values | ix headers (u8,u8,u16 LE) | ix payloads
 //
 // Transaction = message || fixed 64-byte signatures (no length prefix).
+// V2 (SIMD-0759) differs in its 0x82 prefix and its typed signatures.
 
 import (
 	"encoding/binary"
@@ -32,6 +33,8 @@ import (
 
 // messageVersionV1Prefix is the first byte of a V1 message (0x81).
 const messageVersionV1Prefix byte = messageVersionPrefix | 1
+
+const messageVersionV2Prefix byte = messageVersionPrefix | 2
 
 const (
 	// maxV1WireCount is the largest address, instruction, or per-instruction
@@ -214,8 +217,15 @@ func (mx *Message) sizeV1() int {
 	return size
 }
 
-// MarshalV1 encodes the message as v1 (0x81 prefix included); never truncates.
+// MarshalV1 encodes the message as v1 (0x81 prefix included); never truncates. It fails for v2.
 func (mx *Message) MarshalV1() ([]byte, error) {
+	if mx.version == MessageVersionV2 {
+		return nil, fmt.Errorf("cannot encode a v2 message as v1; use MarshalBinary")
+	}
+	return mx.marshalV1(MessageVersionV1)
+}
+
+func (mx *Message) marshalV1(version MessageVersion) ([]byte, error) {
 	if len(mx.AddressTableLookups) > 0 {
 		return nil, fmt.Errorf("v1 messages do not support address table lookups (got %d)", len(mx.AddressTableLookups))
 	}
@@ -244,7 +254,7 @@ func (mx *Message) MarshalV1() ([]byte, error) {
 	}
 
 	buf := make([]byte, 0, mx.sizeV1())
-	buf = append(buf, messageVersionV1Prefix,
+	buf = append(buf, messageVersionPrefix|byte(version-1),
 		mx.Header.NumRequiredSignatures,
 		mx.Header.NumReadonlySignedAccounts,
 		mx.Header.NumReadonlyUnsignedAccounts,
@@ -287,14 +297,18 @@ func (mx *Message) MarshalV1() ([]byte, error) {
 
 // UnmarshalV1 decodes a v1 message from the 0x81 prefix; limits are checked by Sanitize.
 func (mx *Message) UnmarshalV1(decoder *bin.Decoder) (err error) {
+	return mx.unmarshalV1(decoder, MessageVersionV1)
+}
+
+func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (err error) {
 	prefix, err := decoder.ReadByte()
 	if err != nil {
 		return fmt.Errorf("failed to read message version prefix: %w", err)
 	}
-	if prefix != messageVersionV1Prefix {
-		return fmt.Errorf("invalid v1 message version prefix: expected 0x%02x, got 0x%02x", messageVersionV1Prefix, prefix)
+	if expected := messageVersionPrefix | byte(version-1); prefix != expected {
+		return fmt.Errorf("invalid v1 message version prefix: expected 0x%02x, got 0x%02x", expected, prefix)
 	}
-	mx.version = MessageVersionV1
+	mx.version = version
 	mx.AddressTableLookups = nil
 	mx.addressTables = nil
 	mx.resolved = false

@@ -227,6 +227,8 @@ func FuzzTransaction(f *testing.F) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	require.NoError(f, err)
 	f.Add(data)
+	f.Add(mustHex(f, v2GoldenTx))
+	f.Add(v2KitMixedTx())
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		require.NotPanics(t, func() {

@@ -101,10 +101,13 @@ const (
 	MessageVersionLegacy MessageVersion = 0 // default
 	MessageVersionV0     MessageVersion = 1 // v0
 	MessageVersionV1     MessageVersion = 2 // v1 (SIMD-0385)
+	// MessageVersionV2 is v2 (SIMD-0759): a v1 message whose transaction has typed signatures.
+	// Experimental: SIMD-0759 is not final and not active on mainnet.
+	MessageVersionV2 MessageVersion = 3
 )
 
 // messageVersionPrefix marks a versioned message; low 7 bits are the version.
-// The Go enum is offset by one (V0=1 -> 0x80, V1=2 -> 0x81).
+// The Go enum is offset by one (V0=1 -> 0x80, V1=2 -> 0x81, V2=3 -> 0x82).
 const messageVersionPrefix = 0x80
 
 type Message struct {
@@ -128,7 +131,7 @@ type Message struct {
 	// List of address table lookups used to load additional accounts for this transaction (v0 only).
 	AddressTableLookups MessageAddressTableLookupSlice `json:"addressTableLookups"`
 
-	// Inline compute budget (v1 only, SIMD-0385).
+	// Inline compute budget (v1 and v2, SIMD-0385).
 	TransactionConfig TransactionConfig `json:"transactionConfig"`
 
 	// The actual tables that contain the list of account pubkeys.
@@ -159,7 +162,7 @@ func (mx *Message) GetAddressTables() map[PublicKey]PublicKeySlice {
 var _ bin.EncoderDecoder = &Message{}
 
 // SetVersion forces the encoding version.
-// V1 cannot carry lookups; leaving V1 with a non-empty config is an error.
+// V1 and V2 cannot carry lookups; V0 and legacy cannot carry a non-empty config.
 func (m *Message) SetVersion(version MessageVersion) (*Message, error) {
 	// check if the version is valid
 	switch version {
@@ -167,7 +170,7 @@ func (m *Message) SetVersion(version MessageVersion) (*Message, error) {
 		if !m.TransactionConfig.IsEmpty() {
 			return nil, fmt.Errorf("message has a TransactionConfig, which only v1 encodes; clear it before setting version %d", version)
 		}
-	case MessageVersionV1:
+	case MessageVersionV1, MessageVersionV2:
 		if len(m.AddressTableLookups) > 0 {
 			return nil, fmt.Errorf("v1 messages do not support address table lookups (got %d)", len(m.AddressTableLookups))
 		}
@@ -183,19 +186,24 @@ func (m *Message) GetVersion() MessageVersion {
 	return m.version
 }
 
-// SetAddressTableLookups (re)sets the lookups; legacy becomes v0, v1 is kept.
+// hasV1Layout reports whether the message is v1 or v2; only their prefixes differ.
+func (m *Message) hasV1Layout() bool {
+	return m.version == MessageVersionV1 || m.version == MessageVersionV2
+}
+
+// SetAddressTableLookups (re)sets the lookups; legacy becomes v0, v1 and v2 are kept.
 func (mx *Message) SetAddressTableLookups(lookups []MessageAddressTableLookup) *Message {
 	mx.AddressTableLookups = lookups
-	if mx.version != MessageVersionV1 {
+	if !mx.hasV1Layout() {
 		mx.version = MessageVersionV0
 	}
 	return mx
 }
 
-// AddAddressTableLookup adds a lookup; legacy becomes v0, v1 is kept.
+// AddAddressTableLookup adds a lookup; legacy becomes v0, v1 and v2 are kept.
 func (mx *Message) AddAddressTableLookup(lookup MessageAddressTableLookup) *Message {
 	mx.AddressTableLookups = append(mx.AddressTableLookups, lookup)
-	if mx.version != MessageVersionV1 {
+	if !mx.hasV1Layout() {
 		mx.version = MessageVersionV0
 	}
 	return mx
@@ -220,6 +228,7 @@ func (mx *Message) NumWritableLookups() int {
 	return mx.AddressTableLookups.NumWritableLookups()
 }
 
+// MarshalJSON encodes a legacy, v0 or v1 message; it fails for v2.
 func (mx Message) MarshalJSON() ([]byte, error) {
 	if mx.version == MessageVersionLegacy {
 		out := struct {
@@ -234,6 +243,11 @@ func (mx Message) MarshalJSON() ([]byte, error) {
 			Instructions:    mx.Instructions,
 		}
 		return json.Marshal(out)
+	}
+	if mx.version == MessageVersionV2 {
+		// Nodes do not agree on a JSON form for typed signatures yet, and the v1
+		// form would drop the version and the signatures.
+		return nil, fmt.Errorf("v2 messages have no JSON form; use MarshalBinary or ToBase64")
 	}
 	if mx.version == MessageVersionV1 {
 		// V1: RPC (agave UiRawMessage) shape, `transactionConfig` and no lookups.
@@ -311,12 +325,15 @@ func (mx *Message) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(*aux.AddressTableLookups, &mx.AddressTableLookups)
 }
 
+// EncodeToTree adds the message, without its instructions, to txTree.
 func (mx *Message) EncodeToTree(txTree treeout.Branches) {
 	switch mx.version {
 	case MessageVersionV0:
 		txTree.Child("Version: v0")
 	case MessageVersionV1:
 		txTree.Child("Version: v1")
+	case MessageVersionV2:
+		txTree.Child("Version: v2")
 	case MessageVersionLegacy:
 		txTree.Child("Version: legacy")
 	default:
@@ -324,7 +341,7 @@ func (mx *Message) EncodeToTree(txTree treeout.Branches) {
 	}
 	txTree.Child(text.Sf("RecentBlockhash: %s", mx.RecentBlockhash))
 
-	if mx.version == MessageVersionV1 {
+	if mx.hasV1Layout() {
 		txTree.Child("TransactionConfig").ParentFunc(func(cfgBranch treeout.Branches) {
 			mx.TransactionConfig.EncodeToTree(cfgBranch)
 		})
@@ -383,12 +400,13 @@ func fmtOptional[T uint32 | uint64](v *T) string {
 	return fmt.Sprintf("%d", *v)
 }
 
+// MarshalBinary encodes the message in the wire format of its version.
 func (mx *Message) MarshalBinary() ([]byte, error) {
 	switch mx.version {
 	case MessageVersionV0:
 		return mx.MarshalV0()
-	case MessageVersionV1:
-		return mx.MarshalV1()
+	case MessageVersionV1, MessageVersionV2:
+		return mx.marshalV1(mx.version)
 	case MessageVersionLegacy:
 		return mx.MarshalLegacy()
 	default:
@@ -431,8 +449,9 @@ func (mx *Message) MarshalLegacy() ([]byte, error) {
 	return buf, nil
 }
 
+// MarshalV0 encodes the message as v0 (0x80 prefix included); it fails for v1 and v2.
 func (mx *Message) MarshalV0() ([]byte, error) {
-	if mx.version == MessageVersionV1 {
+	if mx.hasV1Layout() {
 		return nil, fmt.Errorf("cannot encode a v1 message as v0; use MarshalV1")
 	}
 	// Wire prefix: messageVersionPrefix (0x80) | version 0.
@@ -508,26 +527,28 @@ func (mx Message) ToBase64() string {
 	return base64.StdEncoding.EncodeToString(out)
 }
 
+// UnmarshalWithDecoder decodes a message of the version that its first byte selects.
 func (mx *Message) UnmarshalWithDecoder(decoder *bin.Decoder) (err error) {
-	// peek first byte to determine if this is a legacy, v0 or v1 message
 	versionNum, err := decoder.Peek(1)
 	if err != nil {
 		return err
 	}
-	// High bit set = versioned (0x81 = v1, else v0); otherwise legacy.
+	// High bit set = versioned (0x81 = v1, 0x82 = v2, else v0); otherwise legacy.
 	switch {
 	case versionNum[0]&messageVersionPrefix == 0:
 		mx.version = MessageVersionLegacy
 	case versionNum[0] == messageVersionV1Prefix:
 		mx.version = MessageVersionV1
+	case versionNum[0] == messageVersionV2Prefix:
+		mx.version = MessageVersionV2
 	default:
 		mx.version = MessageVersionV0
 	}
 	switch mx.version {
 	case MessageVersionV0:
 		return mx.UnmarshalV0(decoder)
-	case MessageVersionV1:
-		return mx.UnmarshalV1(decoder)
+	case MessageVersionV1, MessageVersionV2:
+		return mx.unmarshalV1(decoder, mx.version)
 	case MessageVersionLegacy:
 		return mx.UnmarshalLegacy(decoder)
 	default:
@@ -873,7 +894,7 @@ func (m *Message) AccountMetaList() (AccountMetaSlice, error) {
 	return out, nil
 }
 
-// IsVersioned reports whether the message is v0 or v1 (not legacy).
+// IsVersioned reports whether the message is v0, v1 or v2 (not legacy).
 func (m *Message) IsVersioned() bool {
 	return m.version != MessageVersionLegacy
 }

@@ -29,8 +29,8 @@ func IsSanitizeError(err error) bool {
 const maxAccountKeys = 256
 
 // V1Limits holds the SIMD-0385 runtime policy limits that Sanitize applies to
-// v1 messages: the maximum number of required signatures, account addresses,
-// and instructions. Legacy and v0 messages ignore them.
+// v1 and v2 messages: the maximum number of required signatures, account
+// addresses, and instructions. Legacy and v0 messages ignore them.
 //
 // These are cluster policy rather than wire-format rules, so they can change
 // behind a feature gate. SIMD-0596 (Draft) would raise MaxAddresses to 96 for
@@ -69,19 +69,19 @@ func DefaultV1Limits() V1Limits {
 }
 
 // Sanitize validates the structural integrity of a Message.
-// V1 messages are checked against DefaultV1Limits.
+// V1 and v2 messages are checked against DefaultV1Limits.
 // Ported from solana-sdk/message legacy.rs, v0/mod.rs sanitize() and v1 validate().
 func (m *Message) Sanitize() error {
 	return m.SanitizeWithV1Limits(DefaultV1Limits())
 }
 
 // SanitizeWithV1Limits is Sanitize with caller-supplied v1 policy limits.
-// The limits apply only to v1 messages; every other v1 check (wire-format
+// The limits apply only to v1 and v2 messages; every other v1 check (wire-format
 // counts, duplicate addresses, heap size, address table lookups, header and
 // index bounds) and all legacy and v0 checks are unchanged.
 func (m *Message) SanitizeWithV1Limits(limits V1Limits) error {
 	switch m.version {
-	case MessageVersionV1:
+	case MessageVersionV1, MessageVersionV2:
 		return m.sanitizeV1(limits)
 	case MessageVersionV0:
 		return m.sanitizeV0()
@@ -236,7 +236,7 @@ func (m *Message) HasDuplicates() bool {
 
 // Sanitize validates the structural integrity of a Transaction.
 // It checks that the signature count matches the message header and
-// that the message itself is valid. V1 messages are checked against
+// that the message itself is valid. V1 and v2 messages are checked against
 // DefaultV1Limits.
 // Ported from solana-sdk/transaction: lib.rs and versioned/mod.rs sanitize().
 func (tx *Transaction) Sanitize() error {
@@ -246,7 +246,13 @@ func (tx *Transaction) Sanitize() error {
 // SanitizeWithV1Limits is Sanitize with caller-supplied v1 policy limits.
 // See Message.SanitizeWithV1Limits.
 func (tx *Transaction) SanitizeWithV1Limits(limits V1Limits) error {
+	if err := tx.checkSignatureFields(); err != nil {
+		return err
+	}
 	numSigs := len(tx.Signatures)
+	if tx.Message.version == MessageVersionV2 {
+		numSigs = len(tx.typedSignatures)
+	}
 	numRequired := int(tx.Message.Header.NumRequiredSignatures)
 	numStaticKeys := len(tx.Message.AccountKeys)
 
@@ -268,7 +274,8 @@ func (tx *Transaction) SanitizeWithV1Limits(limits V1Limits) error {
 }
 
 // VerifyWithResults verifies each signature independently and returns
-// a per-signature boolean result.
+// a per-signature boolean result. Like VerifySignatures, it fails for a v2
+// signature that is not Ed25519.
 // Ported from solana-sdk/transaction/lib.rs verify_with_results().
 func (tx *Transaction) VerifyWithResults() ([]bool, error) {
 	msg, err := tx.Message.MarshalBinary()
@@ -276,8 +283,13 @@ func (tx *Transaction) VerifyWithResults() ([]bool, error) {
 		return nil, err
 	}
 
-	results := make([]bool, len(tx.Signatures))
-	for i, sig := range tx.Signatures {
+	signatures, err := tx.ed25519Signatures()
+	if err != nil {
+		return nil, err
+	}
+
+	results := make([]bool, len(signatures))
+	for i, sig := range signatures {
 		if i < len(tx.Message.AccountKeys) {
 			results[i] = sig.Verify(tx.Message.AccountKeys[i], msg)
 		}

@@ -67,6 +67,9 @@ type GetBlockOpts struct {
 var (
 	MaxSupportedTransactionVersion0 uint64 = 0
 	MaxSupportedTransactionVersion1 uint64 = 1
+	// MaxSupportedTransactionVersion2 allows v2 transactions. Request base64 with
+	// it: the JSON form of v2 transactions is not decoded.
+	MaxSupportedTransactionVersion2 uint64 = 2
 )
 
 // GetBlock returns identity and transaction information about a confirmed block in the ledger.

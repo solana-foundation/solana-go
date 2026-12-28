@@ -41,7 +41,7 @@ var (
 	ErrUnrecognizedTransaction = errors.New("introspection: no transaction message to inspect")
 
 	// ErrUnsupportedVersion is returned for transaction versions other than
-	// legacy, 0 and 1.
+	// legacy, 0, 1 and 2, and for v2 in JSON.
 	ErrUnsupportedVersion = errors.New("introspection: unsupported transaction version")
 )
 
@@ -281,7 +281,7 @@ func accountList(msg *solana.Message, loaded *rpc.LoadedAddresses) ([]solana.Acc
 		return nil, fmt.Errorf("%w: nil message", ErrUnrecognizedTransaction)
 	}
 	switch version := msg.GetVersion(); version {
-	case solana.MessageVersionLegacy, solana.MessageVersionV0, solana.MessageVersionV1:
+	case solana.MessageVersionLegacy, solana.MessageVersionV0, solana.MessageVersionV1, solana.MessageVersionV2:
 	default:
 		return nil, fmt.Errorf("%w: message version %d", ErrUnsupportedVersion, version)
 	}

@@ -31,16 +31,20 @@ import (
 	"go.uber.org/zap"
 )
 
+// Transaction is a message of any version and its signatures.
 type Transaction struct {
 	// A list of base-58 encoded signatures applied to the transaction.
 	// The list is always of length `message.header.numRequiredSignatures` and not empty.
 	// The signature at index `i` corresponds to the public key at index
 	// `i` in `message.account_keys`. The first one is used as the transaction id.
 	// Wire: legacy/v0 = compact-u16 count + sigs + message; v1 = message + sigs.
+	// Empty for v2: see TypedSignatures.
 	Signatures []Signature `json:"signatures"`
 
 	// Defines the content of the transaction.
 	Message Message `json:"message"`
+
+	typedSignatures []TypedSignature // v2 only
 }
 
 // UnmarshalBase64 decodes a base64 encoded transaction.
@@ -89,7 +93,7 @@ func TransactionFromDecoder(decoder *bin.Decoder) (*Transaction, error) {
 }
 
 // TransactionFromBytes decodes a transaction from the whole slice.
-// For v1, trailing bytes are rejected (SIMD-0385); legacy/v0 stay lenient.
+// For v1 and v2, trailing bytes are rejected (SIMD-0385); legacy/v0 stay lenient.
 // Streaming callers can use TransactionFromDecoder, which is always lenient.
 func TransactionFromBytes(data []byte) (*Transaction, error) {
 	decoder := bin.NewBinDecoder(data)
@@ -97,7 +101,7 @@ func TransactionFromBytes(data []byte) (*Transaction, error) {
 	if err != nil {
 		return nil, err
 	}
-	if tx.Message.version == MessageVersionV1 && decoder.Remaining() > 0 {
+	if tx.Message.hasV1Layout() && decoder.Remaining() > 0 {
 		return nil, fmt.Errorf("v1 transaction: %d trailing bytes after signatures", decoder.Remaining())
 	}
 	return tx, nil
@@ -179,8 +183,8 @@ type transactionOptions struct {
 	payer         PublicKey
 	addressTables map[PublicKey]PublicKeySlice // [tablePubkey]addresses
 	version       MessageVersion               // requested message version; zero value = auto (legacy, or v0 if lookups are used)
-	config        TransactionConfig            // v1 only
-	v1Limits      *V1Limits                    // v1 only; nil = DefaultV1Limits
+	config        TransactionConfig            // v1 and v2 only
+	v1Limits      *V1Limits                    // v1 and v2 only; nil = DefaultV1Limits
 }
 
 type transactionOptionFunc func(opts *transactionOptions)
@@ -198,20 +202,23 @@ func TransactionAddressTables(tables map[PublicKey]PublicKeySlice) TransactionOp
 }
 
 // TransactionMessageVersion selects the message version built by NewTransaction.
-// V1 rejects address tables and ComputeBudget instructions; prefer TransactionV1Config.
+// V1 and V2 reject address tables and ComputeBudget instructions; prefer TransactionV1Config.
 func TransactionMessageVersion(version MessageVersion) TransactionOption {
 	return transactionOptionFunc(func(opts *transactionOptions) { opts.version = version })
 }
 
-// TransactionV1Config sets the v1 inline compute budget and implies MessageVersionV1.
+// TransactionV1Config sets the v1 inline compute budget and implies
+// MessageVersionV1, unless MessageVersionV2 is selected.
 func TransactionV1Config(config TransactionConfig) TransactionOption {
 	return transactionOptionFunc(func(opts *transactionOptions) {
 		opts.config = config
-		opts.version = MessageVersionV1
+		if opts.version != MessageVersionV2 {
+			opts.version = MessageVersionV1
+		}
 	})
 }
 
-// TransactionV1Limits sets the v1 policy limits NewTransaction checks a v1
+// TransactionV1Limits sets the v1 policy limits NewTransaction checks a v1 or v2
 // message against (default DefaultV1Limits). It does not select v1 by itself
 // and has no effect on legacy or v0 messages.
 //
@@ -286,6 +293,7 @@ type addressTablePubkeyWithIndex struct {
 	index        uint8
 }
 
+// NewTransaction compiles the instructions into an unsigned transaction.
 func NewTransaction(instructions []Instruction, recentBlockHash Hash, opts ...TransactionOption) (*Transaction, error) {
 	if len(instructions) == 0 {
 		return nil, fmt.Errorf("requires at-least one instruction to create a transaction")
@@ -301,7 +309,7 @@ func NewTransaction(instructions []Instruction, recentBlockHash Hash, opts ...Tr
 		if !options.config.IsEmpty() {
 			return nil, fmt.Errorf("TransactionV1Config requires MessageVersionV1 (got version %d)", options.version)
 		}
-	case MessageVersionV1:
+	case MessageVersionV1, MessageVersionV2:
 		if len(options.addressTables) > 0 {
 			return nil, fmt.Errorf("v1 transactions do not support address lookup tables; drop TransactionAddressTables or use v0")
 		}
@@ -593,8 +601,8 @@ func NewTransaction(instructions []Instruction, recentBlockHash Hash, opts ...Tr
 	switch options.version {
 	case MessageVersionV0:
 		message.version = MessageVersionV0
-	case MessageVersionV1:
-		message.version = MessageVersionV1
+	case MessageVersionV1, MessageVersionV2:
+		message.version = options.version
 		message.TransactionConfig = options.config
 		// Fail early on the SIMD-0385 structural limits.
 		limits := DefaultV1Limits()
@@ -613,10 +621,25 @@ func NewTransaction(instructions []Instruction, recentBlockHash Hash, opts ...Tr
 
 type privateKeyGetter func(key PublicKey) *PrivateKey
 
+// MarshalBinary encodes the transaction, with zeros for missing signatures. It
+// fails for v2 when Signatures is set or there are more entries than signers.
 func (tx *Transaction) MarshalBinary() ([]byte, error) {
 	messageContent, err := tx.Message.MarshalBinary()
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode tx.Message to binary: %w", err)
+	}
+
+	if err := tx.checkSignatureFields(); err != nil {
+		return nil, err
+	}
+	if tx.Message.version == MessageVersionV2 {
+		if numRequired := int(tx.Message.Header.NumRequiredSignatures); len(tx.typedSignatures) > numRequired {
+			return nil, fmt.Errorf("v2 transaction: %d signatures but header requires %d", len(tx.typedSignatures), numRequired)
+		}
+		for _, sig := range tx.paddedTypedSignatures() {
+			messageContent = sig.appendTo(messageContent)
+		}
+		return messageContent, nil
 	}
 
 	signatures := tx.Signatures
@@ -661,13 +684,16 @@ func (tx Transaction) MarshalWithEncoder(encoder *bin.Encoder) error {
 	return encoder.WriteBytes(out, false)
 }
 
+// UnmarshalWithDecoder decodes a transaction of any version. It leaves trailing
+// bytes unread; TransactionFromBytes rejects them for v1 and v2.
 func (tx *Transaction) UnmarshalWithDecoder(decoder *bin.Decoder) (err error) {
-	// First byte: compact-u16 signature count (< 0x80) for legacy/v0, 0x81 for v1.
+	// First byte: compact-u16 signature count (< 0x80) for legacy/v0, 0x81 for v1, 0x82 for v2.
 	first, err := decoder.Peek(1)
 	if err != nil {
 		return fmt.Errorf("unable to peek transaction discriminator: %w", err)
 	}
-	if first[0] == messageVersionV1Prefix {
+	tx.typedSignatures = nil
+	if first[0] == messageVersionV1Prefix || first[0] == messageVersionV2Prefix {
 		return tx.unmarshalV1(decoder)
 	}
 	if first[0]&messageVersionPrefix != 0 {
@@ -695,22 +721,33 @@ func (tx *Transaction) UnmarshalWithDecoder(decoder *bin.Decoder) (err error) {
 		if err != nil {
 			return fmt.Errorf("unable to decode tx.Message: %w", err)
 		}
-		// v1 message in a legacy/v0 envelope is malformed (upstream #566).
-		if tx.Message.version == MessageVersionV1 {
+		// v1 or v2 message in a legacy/v0 envelope is malformed (upstream #566).
+		if tx.Message.hasV1Layout() {
 			return fmt.Errorf("invalid message version: v1 message in a legacy/v0 transaction envelope")
 		}
 	}
 	return nil
 }
 
-// unmarshalV1 decodes a v1 transaction: message, then numRequiredSignatures signatures.
+// unmarshalV1 decodes a v1 or v2 transaction: message, then numRequiredSignatures signatures.
 func (tx *Transaction) unmarshalV1(decoder *bin.Decoder) error {
-	if err := tx.Message.UnmarshalV1(decoder); err != nil {
+	if err := tx.Message.UnmarshalWithDecoder(decoder); err != nil {
 		return fmt.Errorf("unable to decode tx.Message: %w", err)
 	}
 	numSignatures := int(tx.Message.Header.NumRequiredSignatures)
 	if numSignatures > len(tx.Message.AccountKeys) {
 		return fmt.Errorf("v1 transaction: header requires %d signatures but only %d account keys", numSignatures, len(tx.Message.AccountKeys))
+	}
+	if tx.Message.version == MessageVersionV2 {
+		tx.Signatures = nil
+		typedSignatures := make([]TypedSignature, numSignatures)
+		for i := range typedSignatures {
+			if err := typedSignatures[i].unmarshal(decoder); err != nil {
+				return fmt.Errorf("unable to read typed signature %d: %w", i, err)
+			}
+		}
+		tx.typedSignatures = typedSignatures
+		return nil
 	}
 	if numSignatures*64 > decoder.Remaining() {
 		return fmt.Errorf("v1 transaction: header requires %d signatures (%d bytes) but only %d bytes remain", numSignatures, numSignatures*64, decoder.Remaining())
@@ -724,12 +761,30 @@ func (tx *Transaction) unmarshalV1(decoder *bin.Decoder) error {
 	return nil
 }
 
+// PartialSign signs for the signers whose key the getter returns, keeps the
+// other signatures, and returns tx.Signatures. For a v2 transaction it stores
+// Ed25519 entries (see TypedSignatures) and returns nil, and so does Sign.
 func (tx *Transaction) PartialSign(getter privateKeyGetter) (out []Signature, err error) {
 	messageContent, err := tx.Message.MarshalBinary()
 	if err != nil {
 		return nil, fmt.Errorf("unable to encode message for signing: %w", err)
 	}
 	signerKeys := tx.Message.signerKeys()
+
+	if tx.Message.version == MessageVersionV2 {
+		typedSignatures := tx.paddedTypedSignatures()
+		for i, key := range signerKeys {
+			if privateKey := getter(key); privateKey != nil {
+				s, err := privateKey.Sign(messageContent)
+				if err != nil {
+					return nil, fmt.Errorf("failed to sign with key %q: %w", key.String(), err)
+				}
+				typedSignatures[i] = TypedSignature{Signature: s[:]}
+			}
+		}
+		tx.typedSignatures = typedSignatures
+		return nil, nil
+	}
 
 	// Ensure that the transaction has the correct number of signatures initialized
 	if len(tx.Signatures) == 0 {
@@ -796,11 +851,17 @@ func (tx Transaction) MustToBase64() string {
 	return out
 }
 
+// EncodeToTree adds the signatures, the message and the decoded instructions to parent.
 func (tx *Transaction) EncodeToTree(parent treeout.Branches) {
 	parent.ParentFunc(func(txTree treeout.Branches) {
-		txTree.Child(fmt.Sprintf("Signatures[len=%v]", len(tx.Signatures))).ParentFunc(func(signaturesBranch treeout.Branches) {
-			for _, sig := range tx.Signatures {
-				signaturesBranch.Child(sig.String())
+		signatures := tx.TypedSignatures()
+		txTree.Child(fmt.Sprintf("Signatures[len=%v]", len(signatures))).ParentFunc(func(signaturesBranch treeout.Branches) {
+			for _, sig := range signatures {
+				encoded := base58.Encode(sig.Signature)
+				if sig.Scheme != SignatureSchemeEd25519 {
+					encoded = fmt.Sprintf("scheme %d: %s", sig.Scheme, encoded)
+				}
+				signaturesBranch.Child(encoded)
 			}
 		})
 
@@ -875,24 +936,30 @@ func formatMeta(name string, meta *AccountMeta) string {
 }
 
 // VerifySignatures verifies all the signatures in the transaction
-// against the pubkeys of the signers.
+// against the pubkeys of the signers. A v2 signature that is not Ed25519 fails
+// with ErrUnsupportedSignatureScheme.
 func (tx *Transaction) VerifySignatures() error {
 	msg, err := tx.Message.MarshalBinary()
 	if err != nil {
 		return err
 	}
 
+	signatures, err := tx.ed25519Signatures()
+	if err != nil {
+		return err
+	}
+
 	signers := tx.Message.Signers()
 
-	if len(signers) != len(tx.Signatures) {
+	if len(signers) != len(signatures) {
 		return fmt.Errorf(
 			"got %v signers, but %v signatures",
 			len(signers),
-			len(tx.Signatures),
+			len(signatures),
 		)
 	}
 
-	for i, sig := range tx.Signatures {
+	for i, sig := range signatures {
 		if !sig.Verify(signers[i], msg) {
 			return fmt.Errorf("invalid signature by %s", signers[i].String())
 		}

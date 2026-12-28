@@ -33,7 +33,8 @@ type GetTransactionOpts struct {
 	MaxSupportedTransactionVersion *uint64
 }
 
-// GetTransaction returns transaction details for a confirmed transaction.
+// GetTransaction returns transaction details for a confirmed transaction. It
+// fails for a JSON transaction above version 1.
 func (cl *Client) GetTransaction(
 	ctx context.Context,
 	txSig solana.Signature, // transaction signature
@@ -72,6 +73,9 @@ func (cl *Client) GetTransaction(
 	}
 	if out == nil {
 		return nil, ErrNotFound
+	}
+	if out.Version > 1 && out.Transaction != nil && out.Transaction.asParsedTransaction != nil {
+		return nil, jsonVersionError(out.Version)
 	}
 	return
 }

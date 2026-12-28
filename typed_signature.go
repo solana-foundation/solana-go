@@ -1,0 +1,182 @@
+// Copyright 2026 github.com/gagliardetto
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package solana
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	bin "github.com/gagliardetto/binary"
+)
+
+// SignatureScheme is the scheme byte of a signature in a v2 transaction
+// (SIMD-0759).
+type SignatureScheme uint8
+
+const (
+	// SignatureSchemeEd25519 has no bump, no public key and a 64-byte signature.
+	SignatureSchemeEd25519 SignatureScheme = 0
+	// SignatureSchemeMLDSA44 has a bump, a 1312-byte public key and a 2420-byte
+	// signature.
+	SignatureSchemeMLDSA44 SignatureScheme = 1
+)
+
+// ErrUnsupportedSignatureScheme is returned for a signature scheme that this
+// package does not know, or that it cannot verify (ML-DSA-44).
+var ErrUnsupportedSignatureScheme = errors.New("unsupported signature scheme")
+
+// TypedSignature is one signature of a v2 transaction (SIMD-0759). The scheme
+// decides the lengths of its fields.
+type TypedSignature struct {
+	Scheme    SignatureScheme
+	Bump      uint8  // zero for Ed25519
+	PublicKey []byte // empty for Ed25519
+	Signature []byte
+}
+
+func (s SignatureScheme) lengths() (publicKey, signature int, err error) {
+	switch s {
+	case SignatureSchemeEd25519:
+		return 0, SignatureLength, nil
+	case SignatureSchemeMLDSA44:
+		return 1312, 2420, nil
+	default:
+		return 0, 0, fmt.Errorf("%w: %d", ErrUnsupportedSignatureScheme, s)
+	}
+}
+
+// clone returns a deep copy, with a nil PublicKey when it is empty.
+func (sig TypedSignature) clone() TypedSignature {
+	sig.PublicKey = append([]byte(nil), sig.PublicKey...)
+	sig.Signature = append([]byte(nil), sig.Signature...)
+	return sig
+}
+
+// appendTo appends the wire form: scheme || bump || public key || signature.
+func (sig TypedSignature) appendTo(buf []byte) []byte {
+	buf = append(buf, byte(sig.Scheme))
+	if sig.Scheme != SignatureSchemeEd25519 {
+		buf = append(buf, sig.Bump)
+	}
+	buf = append(buf, sig.PublicKey...)
+	return append(buf, sig.Signature...)
+}
+
+func (sig *TypedSignature) unmarshal(decoder *bin.Decoder) error {
+	scheme, err := decoder.ReadUint8()
+	if err != nil {
+		return err
+	}
+	sig.Scheme = SignatureScheme(scheme)
+	publicKeyLen, signatureLen, err := sig.Scheme.lengths()
+	if err != nil {
+		return err
+	}
+	if sig.Scheme != SignatureSchemeEd25519 {
+		if sig.Bump, err = decoder.ReadUint8(); err != nil {
+			return err
+		}
+	}
+	data, err := decoder.ReadBytes(publicKeyLen + signatureLen)
+	if err != nil {
+		return err
+	}
+	sig.PublicKey, sig.Signature = data[:publicKeyLen], data[publicKeyLen:]
+	*sig = sig.clone() // the decoder returns a subslice of its input
+	return nil
+}
+
+// TypedSignatures returns a copy of the signatures, in signer order. It is
+// empty until the transaction is signed or decoded. After that, a signer that
+// has not signed has an Ed25519 entry with 64 zero bytes. The entries of a
+// legacy, v0 or v1 transaction are its Signatures.
+func (tx *Transaction) TypedSignatures() []TypedSignature {
+	if tx.Message.version != MessageVersionV2 {
+		out := make([]TypedSignature, len(tx.Signatures))
+		for i, sig := range tx.Signatures {
+			out[i].Signature = sig[:]
+		}
+		return out
+	}
+	out := make([]TypedSignature, len(tx.typedSignatures))
+	for i, sig := range tx.typedSignatures {
+		out[i] = sig.clone()
+	}
+	return out
+}
+
+// SetTypedSignature stores a copy of sig for signer i of a v2 transaction. It
+// does not verify the signature. It fails, and changes nothing, when the
+// message is not v2, i is not a required signer, the scheme is unknown
+// (ErrUnsupportedSignatureScheme) or a field does not fit the scheme.
+func (tx *Transaction) SetTypedSignature(i int, sig TypedSignature) error {
+	if tx.Message.version != MessageVersionV2 {
+		return fmt.Errorf("typed signatures require a v2 message")
+	}
+	if numRequired := int(tx.Message.Header.NumRequiredSignatures); i < 0 || i >= numRequired {
+		return fmt.Errorf("signature index %d out of range: header requires %d signatures", i, numRequired)
+	}
+	publicKeyLen, signatureLen, err := sig.Scheme.lengths()
+	if err != nil {
+		return err
+	}
+	if len(sig.PublicKey) != publicKeyLen || len(sig.Signature) != signatureLen {
+		return fmt.Errorf("signature scheme %d needs a public key of %d bytes and a signature of %d bytes, got %d and %d",
+			sig.Scheme, publicKeyLen, signatureLen, len(sig.PublicKey), len(sig.Signature))
+	}
+	if sig.Scheme == SignatureSchemeEd25519 && sig.Bump != 0 {
+		return fmt.Errorf("an Ed25519 signature has no bump, got %d", sig.Bump)
+	}
+	typedSignatures := tx.paddedTypedSignatures()
+	typedSignatures[i] = sig.clone()
+	tx.typedSignatures = typedSignatures
+	return nil
+}
+
+// paddedTypedSignatures returns a new slice of the entries, with a placeholder
+// for each missing one.
+func (tx *Transaction) paddedTypedSignatures() []TypedSignature {
+	out := slices.Clone(tx.typedSignatures)
+	for len(out) < int(tx.Message.Header.NumRequiredSignatures) {
+		out = append(out, TypedSignature{Signature: make([]byte, SignatureLength)})
+	}
+	return out
+}
+
+func (tx *Transaction) checkSignatureFields() error {
+	if tx.Message.version == MessageVersionV2 {
+		if len(tx.Signatures) > 0 {
+			return newSanitizeError("v2 transaction: Signatures must be empty; use SetTypedSignature")
+		}
+	} else if len(tx.typedSignatures) > 0 {
+		return newSanitizeError("typed signatures require a v2 message")
+	}
+	return nil
+}
+
+func (tx *Transaction) ed25519Signatures() ([]Signature, error) {
+	if tx.Message.version != MessageVersionV2 {
+		return tx.Signatures, nil
+	}
+	out := make([]Signature, len(tx.typedSignatures))
+	for i, sig := range tx.typedSignatures {
+		if sig.Scheme != SignatureSchemeEd25519 {
+			return nil, fmt.Errorf("cannot verify signature %d: %w: %d", i, ErrUnsupportedSignatureScheme, sig.Scheme)
+		}
+		copy(out[i][:], sig.Signature)
+	}
+	return out, nil
+}
