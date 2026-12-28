@@ -27,7 +27,6 @@
 // transaction, so they end with a definite answer instead of a guess based on
 // time:
 //
-//	sig := tx.Signatures[0]
 //	err := confirmation.WaitForRecentTransactionConfirmation(ctx, confirmation.RecentTransactionConfig{
 //		Commitment:                  rpc.CommitmentConfirmed,
 //		Transaction:                 tx,
@@ -38,7 +37,7 @@
 //	var txErr *confirmation.TransactionError
 //	switch {
 //	case err == nil:
-//		// sig reached the confirmed commitment level.
+//		// The transaction reached the confirmed commitment level.
 //	case errors.Is(err, confirmation.ErrBlockHeightExceeded):
 //		// The blockhash expired. See WaitForRecentTransactionConfirmation
 //		// before signing the transaction again.

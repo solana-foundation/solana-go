@@ -935,20 +935,15 @@ func formatMeta(name string, meta *AccountMeta) string {
 	return out
 }
 
-// VerifySignatures verifies all the signatures in the transaction
-// against the pubkeys of the signers. A v2 signature that is not Ed25519 fails
-// with ErrUnsupportedSignatureScheme.
+// VerifySignatures verifies all the signatures in the transaction, Ed25519 and
+// ML-DSA-44, against the addresses of the signers.
 func (tx *Transaction) VerifySignatures() error {
 	msg, err := tx.Message.MarshalBinary()
 	if err != nil {
 		return err
 	}
 
-	signatures, err := tx.ed25519Signatures()
-	if err != nil {
-		return err
-	}
-
+	signatures := tx.TypedSignatures()
 	signers := tx.Message.Signers()
 
 	if len(signers) != len(signatures) {
@@ -960,7 +955,7 @@ func (tx *Transaction) VerifySignatures() error {
 	}
 
 	for i, sig := range signatures {
-		if !sig.Verify(signers[i], msg) {
+		if !sig.verify(signers[i], msg) {
 			return fmt.Errorf("invalid signature by %s", signers[i].String())
 		}
 	}

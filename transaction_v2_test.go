@@ -475,12 +475,15 @@ func TestV2_RejectedByOtherVersionsCodecs(t *testing.T) {
 	require.ErrorContains(t, err, "use MarshalBinary")
 }
 
+// The "mldsa" case is a port of blueshift-gg/solana-sdk 68650ae7
+// transaction/src/versioned/mod.rs
+// `ml_dsa_signature_with_unrelated_address_fails_verification`.
 func TestV2_VerifyRejectsUnverifiedSignatures(t *testing.T) {
 	cases := []struct {
 		name        string
 		change      func(tx *Transaction) error
 		wantErr     string
-		wantResults []bool // nil: VerifyWithResults fails too
+		wantResults []bool
 	}{
 		{
 			"bad_signature",
@@ -505,8 +508,8 @@ func TestV2_VerifyRejectsUnverifiedSignatures(t *testing.T) {
 		{
 			"mldsa",
 			func(tx *Transaction) error { return tx.SetTypedSignature(1, v2KitMLDSASignature) },
-			ErrUnsupportedSignatureScheme.Error(),
-			nil,
+			"invalid signature by " + v1TestSigner2Key.PublicKey().String(),
+			[]bool{true, false},
 		},
 	}
 	for _, tc := range cases {
@@ -515,16 +518,10 @@ func TestV2_VerifyRejectsUnverifiedSignatures(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, tc.change(tx))
 
-			err = tx.VerifySignatures()
-			require.ErrorContains(t, err, tc.wantErr)
-			results, resultsErr := tx.VerifyWithResults()
+			require.ErrorContains(t, tx.VerifySignatures(), tc.wantErr)
+			results, err := tx.VerifyWithResults()
+			require.NoError(t, err)
 			assert.Equal(t, tc.wantResults, results)
-			if tc.wantResults == nil {
-				require.ErrorIs(t, err, ErrUnsupportedSignatureScheme)
-				require.ErrorIs(t, resultsErr, ErrUnsupportedSignatureScheme)
-			} else {
-				require.NoError(t, resultsErr)
-			}
 		})
 	}
 }

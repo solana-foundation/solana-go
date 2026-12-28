@@ -274,8 +274,7 @@ func (tx *Transaction) SanitizeWithV1Limits(limits V1Limits) error {
 }
 
 // VerifyWithResults verifies each signature independently and returns
-// a per-signature boolean result. Like VerifySignatures, it fails for a v2
-// signature that is not Ed25519.
+// a per-signature boolean result.
 // Ported from solana-sdk/transaction/lib.rs verify_with_results().
 func (tx *Transaction) VerifyWithResults() ([]bool, error) {
 	msg, err := tx.Message.MarshalBinary()
@@ -283,15 +282,11 @@ func (tx *Transaction) VerifyWithResults() ([]bool, error) {
 		return nil, err
 	}
 
-	signatures, err := tx.ed25519Signatures()
-	if err != nil {
-		return nil, err
-	}
-
+	signatures := tx.TypedSignatures()
 	results := make([]bool, len(signatures))
 	for i, sig := range signatures {
 		if i < len(tx.Message.AccountKeys) {
-			results[i] = sig.Verify(tx.Message.AccountKeys[i], msg)
+			results[i] = sig.verify(tx.Message.AccountKeys[i], msg)
 		}
 	}
 	return results, nil

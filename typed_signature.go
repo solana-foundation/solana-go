@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"slices"
 
+	"filippo.io/mldsa"
 	bin "github.com/gagliardetto/binary"
 )
 
@@ -35,7 +36,7 @@ const (
 )
 
 // ErrUnsupportedSignatureScheme is returned for a signature scheme that this
-// package does not know, or that it cannot verify (ML-DSA-44).
+// package does not know.
 var ErrUnsupportedSignatureScheme = errors.New("unsupported signature scheme")
 
 // TypedSignature is one signature of a v2 transaction (SIMD-0759). The scheme
@@ -167,16 +168,20 @@ func (tx *Transaction) checkSignatureFields() error {
 	return nil
 }
 
-func (tx *Transaction) ed25519Signatures() ([]Signature, error) {
-	if tx.Message.version != MessageVersionV2 {
-		return tx.Signatures, nil
+// verify accepts any bump that derives the signer address, not only the
+// canonical one, as the Rust SDK does.
+func (sig TypedSignature) verify(signer PublicKey, message []byte) bool {
+	if sig.Scheme == SignatureSchemeEd25519 {
+		return SignatureFromBytes(sig.Signature).Verify(signer, message)
 	}
-	out := make([]Signature, len(tx.typedSignatures))
-	for i, sig := range tx.typedSignatures {
-		if sig.Scheme != SignatureSchemeEd25519 {
-			return nil, fmt.Errorf("cannot verify signature %d: %w: %d", i, ErrUnsupportedSignatureScheme, sig.Scheme)
-		}
-		copy(out[i][:], sig.Signature)
+	seeds := append(typedSignerSeeds(sig.Scheme, sig.PublicKey), []byte{sig.Bump})
+	address, err := CreateProgramAddress(seeds, SystemProgramID)
+	if err != nil || address != signer {
+		return false
 	}
-	return out, nil
+	key, err := mldsa.NewPublicKey(mldsa.MLDSA44(), sig.PublicKey)
+	if err != nil {
+		return false
+	}
+	return mldsa.Verify(key, message, sig.Signature, &mldsa.Options{Context: string(signer[:])}) == nil
 }
