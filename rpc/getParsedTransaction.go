@@ -125,10 +125,47 @@ func (obj GetParsedTransactionResult) MarshalWithEncoder(encoder *bin.Encoder) (
 			if err != nil {
 				return err
 			}
-			err = encoder.Encode(obj.Transaction)
+			// NOTE: storing as JSON bytes:
+			buf, err := json.Marshal(obj.Transaction)
 			if err != nil {
 				return err
 			}
+			err = encoder.WriteBytes(buf, true)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	{
+		if obj.Meta == nil {
+			err = encoder.WriteBool(false)
+			if err != nil {
+				return err
+			}
+		} else {
+			err = encoder.WriteBool(true)
+			if err != nil {
+				return err
+			}
+			// NOTE: storing as JSON bytes:
+			buf, err := json.Marshal(obj.Meta)
+			if err != nil {
+				return err
+			}
+			err = encoder.WriteBytes(buf, true)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	{
+		buf, err := json.Marshal(obj.Version)
+		if err != nil {
+			return err
+		}
+		err = encoder.WriteBytes(buf, true)
+		if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -168,6 +205,33 @@ func (obj *GetParsedTransactionResult) UnmarshalWithDecoder(decoder *bin.Decoder
 			if err != nil {
 				return err
 			}
+		}
+	}
+	{
+		ok, err := decoder.ReadBool()
+		if err != nil {
+			return err
+		}
+		if ok {
+			// NOTE: storing as JSON bytes:
+			buf, err := decoder.ReadByteSlice()
+			if err != nil {
+				return err
+			}
+			err = json.Unmarshal(buf, &obj.Meta)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	{
+		buf, err := decoder.ReadByteSlice()
+		if err != nil {
+			return err
+		}
+		err = json.Unmarshal(buf, &obj.Version)
+		if err != nil {
+			return err
 		}
 	}
 	return nil
