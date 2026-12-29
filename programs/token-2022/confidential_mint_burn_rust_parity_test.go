@@ -11,6 +11,7 @@ import (
 // cmbBuilders maps every parity vector to the Go builder call that must encode
 // identically to its Rust counterpart.
 func cmbBuilders() map[string]func() ([]solana.Instruction, error) {
+	burnAuthority := ctAddr(16)
 	return map[string]func() ([]solana.Instruction, error){
 		"initialize_mint": func() ([]solana.Instruction, error) {
 			return builtOne(NewConfidentialMintBurnInitializeMintInstruction(
@@ -100,6 +101,40 @@ func cmbBuilders() map[string]func() ([]solana.Instruction, error) {
 		},
 		"apply_pending_burn_multisig": func() ([]solana.Instruction, error) {
 			return builtOne(NewConfidentialMintBurnApplyPendingBurnInstruction(ctMint, ctAuthority, ctMultisig), nil)
+		},
+		"pausable_initialize": func() ([]solana.Instruction, error) {
+			return builtOne(NewInitializePausableConfigInstruction(ctMint, ctAuthority), nil)
+		},
+		"permissioned_burn_initialize": func() ([]solana.Instruction, error) {
+			return builtOne(NewInitializePermissionedBurnConfigInstruction(ctMint, burnAuthority), nil)
+		},
+		"permissioned_burn": func() ([]solana.Instruction, error) {
+			return builtOne(NewPermissionedBurnInstruction(
+				ctTokenAccount, ctMint, burnAuthority, ctAuthority, nil, ctAmount), nil)
+		},
+		"permissioned_burn_multisig": func() ([]solana.Instruction, error) {
+			return builtOne(NewPermissionedBurnInstruction(
+				ctTokenAccount, ctMint, burnAuthority, ctAuthority, ctMultisig, ctAmount), nil)
+		},
+		"permissioned_burn_checked": func() ([]solana.Instruction, error) {
+			return builtOne(NewPermissionedBurnCheckedInstruction(
+				ctTokenAccount, ctMint, burnAuthority, ctAuthority, nil, ctAmount, ctDecimals), nil)
+		},
+		"permissioned_burn_confidential_offset": func() ([]solana.Instruction, error) {
+			return NewPermissionedBurnConfidentialBurnInstructions(
+				ctTokenAccount, ctMint, burnAuthority, ctDecryptableBalance, ctCiphertextLo, ctCiphertextHi,
+				ctAuthority, nil,
+				zkprogram.ProofLocationInstructionOffset(1, &proofdata.CiphertextCommitmentEqualityProofData{}),
+				zkprogram.ProofLocationInstructionOffset(2, &proofdata.BatchedGroupedCiphertext3HandlesValidityProofData{}),
+				zkprogram.ProofLocationInstructionOffset(3, &proofdata.BatchedRangeProofU128Data{}))
+		},
+		"permissioned_burn_confidential_context": func() ([]solana.Instruction, error) {
+			return NewPermissionedBurnConfidentialBurnInstructions(
+				ctTokenAccount, ctMint, burnAuthority, ctDecryptableBalance, ctCiphertextLo, ctCiphertextHi,
+				ctAuthority, ctMultisig,
+				zkprogram.ProofLocationContextStateAccount[*proofdata.CiphertextCommitmentEqualityProofData](ctContextEquality),
+				zkprogram.ProofLocationContextStateAccount[*proofdata.BatchedGroupedCiphertext3HandlesValidityProofData](ctContextValidity),
+				zkprogram.ProofLocationContextStateAccount[*proofdata.BatchedRangeProofU128Data](ctContextRange))
 		},
 	}
 }

@@ -22,6 +22,9 @@ const (
 type PausableExtension struct {
 	SubInstruction uint8
 
+	// For Initialize: the authority that can pause and resume the mint.
+	Authority *ag_solanago.PublicKey `bin:"-"`
+
 	// For Initialize:
 	// [0] = [WRITE] mint - The mint to initialize.
 	//
@@ -31,6 +34,13 @@ type PausableExtension struct {
 	// [2...] = [SIGNER] signers
 	Accounts ag_solanago.AccountMetaSlice `bin:"-" borsh_skip:"true"`
 	Signers  ag_solanago.AccountMetaSlice `bin:"-" borsh_skip:"true"`
+}
+
+// SetAuthority sets the authority that can pause and resume the mint.
+// Initialize requires it. Pause and Resume take the authority as an account instead.
+func (inst *PausableExtension) SetAuthority(authority ag_solanago.PublicKey) *PausableExtension {
+	inst.Authority = &authority
+	return inst
 }
 
 func (obj *PausableExtension) SetAccounts(accounts []*ag_solanago.AccountMeta) error {
@@ -66,6 +76,12 @@ func (inst *PausableExtension) Validate() error {
 	if len(inst.Accounts) == 0 || inst.Accounts[0] == nil {
 		return errors.New("accounts.Mint is not set")
 	}
+	if inst.SubInstruction == Pausable_Initialize && inst.Authority == nil {
+		return errors.New("authority parameter is not set")
+	}
+	if inst.SubInstruction == Pausable_Initialize && inst.Authority.IsZero() {
+		return errors.New("authority parameter must be non-zero")
+	}
 	if inst.SubInstruction == Pausable_Pause || inst.SubInstruction == Pausable_Resume {
 		if len(inst.Accounts) < 2 || inst.Accounts[1] == nil {
 			return errors.New("accounts.Authority is not set")
@@ -87,9 +103,13 @@ func (inst *PausableExtension) EncodeToTree(parent ag_treeout.Branches) {
 		ParentFunc(func(programBranch ag_treeout.Branches) {
 			programBranch.Child(ag_format.Instruction("Pausable." + name)).
 				ParentFunc(func(instructionBranch ag_treeout.Branches) {
-					instructionBranch.Child("Params").ParentFunc(func(paramsBranch ag_treeout.Branches) {})
+					instructionBranch.Child("Params").ParentFunc(func(paramsBranch ag_treeout.Branches) {
+						if inst.SubInstruction == Pausable_Initialize {
+							paramsBranch.Child(ag_format.Param("Authority", inst.Authority))
+						}
+					})
 					instructionBranch.Child("Accounts").ParentFunc(func(accountsBranch ag_treeout.Branches) {
-						accountsBranch.Child(ag_format.Meta("     mint", inst.Accounts[0]))
+						accountsBranch.Child(ag_format.Meta("     mint", inst.Accounts.Get(0)))
 						if len(inst.Accounts) > 1 && inst.Accounts[1] != nil {
 							accountsBranch.Child(ag_format.Meta("authority", inst.Accounts[1]))
 						}
@@ -99,15 +119,38 @@ func (inst *PausableExtension) EncodeToTree(parent ag_treeout.Branches) {
 }
 
 func (obj PausableExtension) MarshalWithEncoder(encoder *ag_binary.Encoder) (err error) {
-	return encoder.WriteUint8(obj.SubInstruction)
+	if err = encoder.WriteUint8(obj.SubInstruction); err != nil {
+		return err
+	}
+	if obj.SubInstruction == Pausable_Initialize {
+		if obj.Authority == nil {
+			return errors.New("authority parameter is not set")
+		}
+		return encoder.WriteBytes(obj.Authority[:], false)
+	}
+	return nil
 }
 
 func (obj *PausableExtension) UnmarshalWithDecoder(decoder *ag_binary.Decoder) (err error) {
 	obj.SubInstruction, err = decoder.ReadUint8()
-	return err
+	if err != nil {
+		return err
+	}
+	if obj.SubInstruction == Pausable_Initialize {
+		v, err := decoder.ReadNBytes(32)
+		if err != nil {
+			return err
+		}
+		obj.Authority = ag_solanago.PublicKeyFromBytes(v).ToPointer()
+		return rejectTrailingBytes(decoder)
+	}
+	return nil
 }
 
 // NewInitializePausableInstruction creates an instruction to initialize the pausable extension.
+//
+// Deprecated: use [NewInitializePausableConfigInstruction]. This one leaves the authority unset,
+// and the instruction is invalid without it.
 func NewInitializePausableInstruction(
 	mint ag_solanago.PublicKey,
 ) *PausableExtension {
@@ -118,6 +161,12 @@ func NewInitializePausableInstruction(
 	}
 	inst.Accounts[0] = ag_solanago.Meta(mint).WRITE()
 	return inst
+}
+
+// NewInitializePausableConfigInstruction creates an instruction to initialize the pausable extension.
+// The mint comes first, then the authority that can pause and resume it.
+func NewInitializePausableConfigInstruction(mint, authority ag_solanago.PublicKey) *PausableExtension {
+	return NewInitializePausableInstruction(mint).SetAuthority(authority)
 }
 
 func newPausableToggleInstruction(

@@ -2,11 +2,13 @@ package token2022
 
 import (
 	"encoding"
+	"slices"
 	"testing"
 
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/programs/zk-elgamal-proof/proofdata"
 	"github.com/gagliardetto/solana-go/programs/zk-elgamal-proof/zkprogram"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConfidentialMintBurnDataRoundTrip(t *testing.T) {
@@ -80,6 +82,25 @@ func TestConfidentialMintBurnSequentialProofOffsets(t *testing.T) {
 	if len(instructions) != 3 {
 		t.Errorf("built %d instructions, want 3", len(instructions))
 	}
+}
+
+// This case has no Rust vector: the Rust builder (interface@v4.0.0, process_proof_location) omits
+// the instructions sysvar here, but the program (program@v12.0.0, verify_burn_proof) reads it.
+func TestPermissionedBurnConfidentialBurnEqualityContext(t *testing.T) {
+	t.Parallel()
+	standard, err := cmbBuilders()["burn_equality_context"]()
+	require.NoError(t, err)
+	burnAuthority := ctAddr(16)
+	permissioned, err := NewPermissionedBurnConfidentialBurnInstructions(
+		ctTokenAccount, ctMint, burnAuthority, ctDecryptableBalance, ctCiphertextLo, ctCiphertextHi,
+		ctAuthority, ctMultisig,
+		zkprogram.ProofLocationContextStateAccount[*proofdata.CiphertextCommitmentEqualityProofData](ctContextEquality),
+		zkprogram.ProofLocationInstructionOffset(1, &proofdata.BatchedGroupedCiphertext3HandlesValidityProofData{}),
+		zkprogram.ProofLocationInstructionOffset(2, &proofdata.BatchedRangeProofU128Data{}))
+	require.NoError(t, err)
+
+	want := slices.Insert(standard[0].Accounts(), 4, solana.Meta(burnAuthority).SIGNER())
+	require.Equal(t, want, permissioned[0].Accounts())
 }
 
 func TestConfidentialMintBurnRejectsUnsetProofLocation(t *testing.T) {
