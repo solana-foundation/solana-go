@@ -238,9 +238,13 @@ type GetParsedBlockResult struct {
 	NumRewardPartitions *uint64 `json:"numRewardPartitions"`
 }
 
+// ParsedTransactionWithMeta represents a parsed transaction and its status metadata.
 type ParsedTransactionWithMeta struct {
 	Slot        uint64
 	BlockTime   *solana.UnixTimeSeconds
 	Transaction *ParsedTransaction
 	Meta        *ParsedTransactionMeta
+
+	// Version is the transaction version, or nil when omitted by the RPC node.
+	Version *TransactionVersion `json:"version,omitempty"`
 }
