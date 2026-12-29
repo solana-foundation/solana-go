@@ -31,7 +31,7 @@ More contracts to come.
     - [Durable nonce transactions](#durable-nonce-transactions)
   - [Address Lookup Tables](#address-lookup-tables)
   - [V1 Transactions (SIMD-0385)](#v1-transactions-simd-0385)
-  - [V2 Transactions (SIMD-0759, experimental)](#v2-transactions-simd-0759-experimental)
+  - [V2 transactions (SIMD-0759, experimental)](#v2-transactions-simd-0759-experimental)
   - [Parse/decode an instruction from a transaction](#parsedecode-an-instruction-from-a-transaction)
   - [Inspect all instructions of a confirmed transaction](#inspect-all-instructions-of-a-confirmed-transaction)
   - [Borsh encoding/decoding](#borsh-encodingdecoding)
@@ -346,14 +346,12 @@ func main() {
 		panic(err)
 	}
 
-	// The compute budget lives in the message header. Always set both limits: an
-	// unset one is 0, and the transaction fails.
+	// The compute budget lives in the message header; every field is optional.
 	config := solana.TransactionConfig{}.
-		WithComputeUnitLimit(20_000).
-		WithLoadedAccountsDataSizeLimit(64 << 10). // bytes
-		WithPriorityFee(1_000)                     // TOTAL lamports, not micro-lamports/CU
-	// Also available: WithHeapSize(bytes)
-	// (a multiple of 1024 within [32 KiB, 256 KiB]).
+		WithComputeUnitLimit(20_000). // unset means 0 CUs -> always set it
+		WithPriorityFee(1_000)        // TOTAL lamports, not micro-lamports/CU
+	// Also available: WithLoadedAccountsDataSizeLimit(bytes), WithHeapSize(bytes)
+	// (heap must be a multiple of 1024 within [32 KiB, 256 KiB]).
 
 	tx, err := solana.NewTransaction(
 		[]solana.Instruction{
@@ -455,8 +453,7 @@ Things to keep in mind:
   rejected during sanitization.
 - `PriorityFee` is the total priority fee in lamports for the whole
   transaction (unlike `SetComputeUnitPrice`, which is micro-lamports per CU).
-- An unset `ComputeUnitLimit` or `LoadedAccountsDataSizeLimit` means a limit of 0,
-  and the transaction fails.
+- An unset `ComputeUnitLimit` means a requested limit of 0 compute units.
 - `ComputeBudget` program instructions are no-ops in V1 transactions; `NewTransaction` rejects them for V1.
 - V1 transactions cannot use address lookup tables; combining
   `TransactionV1Config` with `TransactionAddressTables` is an error.
@@ -466,45 +463,56 @@ See [rpc/examples/sendTransactionV1](/rpc/examples/sendTransactionV1) and the
 `ExampleNewTransaction_v1` godoc example for complete programs.
 
 
-## V2 Transactions (SIMD-0759, experimental)
+## V2 transactions (SIMD-0759, experimental)
 
-V2 is the V1 format with typed signatures ([SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0759-typed-transaction-signers.md)):
-a signer can use Ed25519 or ML-DSA-44, a post-quantum signature scheme. The
-format is not active on mainnet and can still change. It has nothing to do with
-the `v2` branch of this SDK (see [About v2](#about-v2)).
+V2 is the V1 format with typed signatures: a signer can use Ed25519 or ML-DSA-44, a post-quantum scheme.
+[SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0759-typed-transaction-signers.md) is not final and not active on mainnet, so the code is in its own module with v0 versions, and any release can break it.
+It has nothing to do with the `v2` branch of this SDK (see [About v2](#about-v2)).
+
+```bash
+go get github.com/gagliardetto/solana-go/experimental@latest
+```
 
 ```go
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 
 	"github.com/gagliardetto/solana-go"
+	"github.com/gagliardetto/solana-go/experimental/txv2"
+	"github.com/gagliardetto/solana-go/rpc"
 )
 
 func main() {
+	ctx := context.Background()
+	client := rpc.New("http://localhost:8899") // a cluster with SIMD-0759 active
+
 	// The seed is the secret: store it to restore the key later.
 	seed := make([]byte, 32)
 	if _, err := rand.Read(seed); err != nil {
 		panic(err)
 	}
-	payer, err := solana.NewMLDSA44PrivateKey(seed)
+	payer, err := txv2.NewMLDSA44PrivateKey(seed) // fund payer.Address() first
 	if err != nil {
 		panic(err)
 	}
-	cosigner := solana.NewWallet().PrivateKey // Ed25519
+	cosigner := txv2.Ed25519Signer(solana.NewWallet().PrivateKey)
 
-	tx, err := solana.NewTransaction(
+	recent, err := client.GetLatestBlockhash(ctx, rpc.CommitmentFinalized)
+	if err != nil {
+		panic(err)
+	}
+	tx, err := txv2.NewTransaction(
 		[]solana.Instruction{
 			solana.NewInstruction(solana.MemoProgramID, solana.AccountMetaSlice{
-				solana.Meta(cosigner.PublicKey()).SIGNER(),
+				solana.Meta(cosigner.Address()).SIGNER(),
 			}, []byte("hello")),
 		},
-		solana.Hash{}, // use a blockhash from GetLatestBlockhash in real code
+		recent.Value.Blockhash,
 		solana.TransactionPayer(payer.Address()),
-		solana.TransactionMessageVersion(solana.MessageVersionV2),
-		// Set both limits: an unset one is 0, and the transaction fails.
 		solana.TransactionV1Config(solana.TransactionConfig{}.
 			WithComputeUnitLimit(50_000).
 			WithLoadedAccountsDataSizeLimit(1<<20)),
@@ -512,51 +520,22 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-
-	message, err := tx.Message.MarshalBinary()
+	if err := tx.Sign(payer, cosigner); err != nil {
+		panic(err)
+	}
+	id, err := txv2.SendTransaction(ctx, client, tx, rpc.TransactionOpts{})
 	if err != nil {
 		panic(err)
 	}
-	signature, err := payer.Sign(message)
-	if err != nil {
-		panic(err)
-	}
-	// The fee payer is always signer 0.
-	if err := tx.SetTypedSignature(0, signature); err != nil {
-		panic(err)
-	}
-	if _, err := tx.PartialSign(func(key solana.PublicKey) *solana.PrivateKey {
-		if cosigner.PublicKey().Equals(key) {
-			return &cosigner
-		}
-		return nil
-	}); err != nil {
-		panic(err)
-	}
-
-	fmt.Println("signatures valid:", tx.VerifySignatures() == nil)
+	fmt.Println(id)
 }
 ```
 
-Things to keep in mind:
-
-- `tx.Signatures` stays empty. Read signatures with `tx.TypedSignatures()` and
-  set them with `tx.SetTypedSignature`.
-- `tx.Sign` fails without an Ed25519 key for every signer. Use `tx.PartialSign`
-  when a signer uses ML-DSA-44.
-- Fetch V2 transactions with `solana.EncodingBase64` and
-  `&rpc.MaxSupportedTransactionVersion2`. JSON is not supported.
-- The limits of [V1](#v1-transactions-simd-0385) apply: no address lookup tables
-  and no `ComputeBudget` instructions. Keep the `TransactionMessageVersion`
-  option: `TransactionV1Config` alone selects V1.
-- The 4096-byte cap of V1 applies too. An ML-DSA-44 signature takes 3734 bytes of
-  it, so about 360 bytes are left for the message. SIMD-0742 (a draft) raises the
-  cap to 8192 bytes. `tx.Sanitize` rejects only V2 transactions above 8192 bytes.
-- The transaction ID is a hash of the message, not the first signature.
-  `SendTransaction` returns it as a `solana.Signature`; nodes write it as
-  `hex.EncodeToString(sig[:32])`. `tx.LookupSignature()` gives that signature
-  before sending. The `confirmation` and `sendAndConfirmTransaction` packages
-  work with it.
+- Set both limits: an unset one is 0, and the transaction fails.
+- Fetch with `solana.EncodingBase64` and `MaxSupportedTransactionVersion: rpc.NewTransactionVersion(2)`, then decode
+  `GetBinary()` with `txv2.TransactionFromBytes`.
+- Find the transaction, or wait for it, with `id.Signature()` in place of its signature.
+- One ML-DSA-44 signature leaves about 360 bytes for the message under the 4096-byte cap.
 
 
 ## Parse/decode an instruction from a transaction
@@ -710,7 +689,7 @@ func decodeSystemTransfer(tx *solana.Transaction) {
 
 ## Inspect all instructions of a confirmed transaction
 
-The `introspection` package resolves every instruction of a confirmed transaction, top-level and inner (CPI), to its program, accounts and data, in the order an explorer shows them. The accounts loaded from address lookup tables come from the transaction meta, so no lookup table has to be fetched. Legacy, v0, v1 and v2 transactions are supported, fetched with the json or base64 encoding (v2 only with base64; base58 only for legacy and v0, which is all the RPC serves it for; jsonParsed is not supported).
+The `introspection` package resolves every instruction of a confirmed transaction, top-level and inner (CPI), to its program, accounts and data, in the order an explorer shows them. The accounts loaded from address lookup tables come from the transaction meta, so no lookup table has to be fetched. Legacy, v0 and v1 transactions are supported, fetched with the json or base64 encoding (base58 only for legacy and v0, which is all the RPC serves it for; jsonParsed is not supported).
 
 For example, find every Token `SyncNative`, whether top-level or emitted by a CPI:
 
@@ -733,7 +712,7 @@ func main() {
 
   res, err := client.GetTransaction(context.TODO(), sig, &rpc.GetTransactionOpts{
     Encoding:                       solana.EncodingBase64,
-    MaxSupportedTransactionVersion: &rpc.MaxSupportedTransactionVersion2,
+    MaxSupportedTransactionVersion: &rpc.MaxSupportedTransactionVersion1,
   })
   if err != nil {
     panic(err)

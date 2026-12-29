@@ -4,7 +4,7 @@
 
 solana-go is the Go SDK for Solana: keys, transactions, the JSON RPC and WebSocket clients, and clients for the native and SPL programs. The Solana Foundation maintains it in the `solana-foundation/solana-go` GitHub repo. The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/gagliardetto/solana-go) and the guides are in `README.md`.
 
-The repo is one Go module, with no workspace and no Makefile. It ships from two branches:
+The repo has two Go modules, the root one and `experimental`, with no workspace and no Makefile. It ships from two branches:
 
 - **`main` is v1**, with the module path `github.com/gagliardetto/solana-go`. It takes backward-compatible changes only, and it is the default target for pull requests.
 - **`v2`** has the module path `github.com/solana-foundation/solana-go/v2`. It holds everything on `main` plus a short stack of commits with breaking API cleanups. At every sync, maintainers rebase that stack onto `main`, so the history of `v2` is rewritten. Never rebase, force-push or tag `v2` yourself. The `v2-port` skill describes the sync.
@@ -23,6 +23,8 @@ gorelease                         # Compare the public API with the latest relea
 
 Install `gorelease` with `go install golang.org/x/exp/cmd/gorelease@latest`. It reads the last commit and stops when the working tree has uncommitted changes. The `go-api-compat` skill shows how to check work that is not committed yet.
 
+`./...` in the root skips `experimental`, so run the same commands in that directory too.
+
 The minimum Go version is the `go` line of `go.mod`. The tests need no network and no validator.
 
 For one package or one test:
@@ -39,10 +41,11 @@ go test ./rpc/ws/ -race -count=1 -run 'TestName'
 - **`programs/<name>`**: clients for the native and SPL programs, such as `system`, `stake`, `vote`, `token`, `token-2022` and `associated-token-account`.
 - **`programs/zk-elgamal-proof`**: the client for the ZK ElGamal proof program and the proofs for confidential transfers. It embeds a wasm blob that is built from pinned Rust sources.
 - **`introspection`** resolves every top-level and inner instruction of a confirmed transaction. **`sysvar`** holds the sysvar ids and account types.
+- **`experimental`** is a separate module with v0 versions, for formats that can still change. `txv2` has the v2 transactions (SIMD-0759).
 - **`base58`** is the codec, with AVX2 assembly on amd64. The `purego` build tag turns the assembly off, so test a change there with and without `-tags purego`.
 - **`bip39`, `vault`, `cli`, `cmd/slnc`**: mnemonics, the key vault and the `slnc` command line tool. **`text`, `diff`, `zap-box`**: pretty-printing, diff and logging helpers.
 
-The root package imports only `base58`, `bip39`, `internal/blake3` and `text` from this module. `rpc` and every program package import the root package, so the root package can never import them.
+The root package imports only `base58`, `bip39` and `text` from this module. `rpc` and every program package import the root package, so the root package can never import them.
 
 Binary encoding goes through [`github.com/gagliardetto/binary`](https://github.com/gagliardetto/binary), which has the bin, borsh and compact-u16 encoders and decoders. Types implement `MarshalWithEncoder` and `UnmarshalWithDecoder`.
 

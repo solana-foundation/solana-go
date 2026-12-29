@@ -50,9 +50,8 @@
 //
 // Legacy, v0 and v1 transactions are supported, fetched with the json,
 // base64 or base64+zstd encoding, or with base58, which the RPC serves only
-// for legacy and v0 transactions. v2 transactions need base64 or base64+zstd.
-// The jsonParsed encoding is not supported: its instructions come pre-parsed,
-// without their raw data.
+// for legacy and v0 transactions. The jsonParsed encoding is not supported:
+// its instructions come pre-parsed, without their raw data.
 //
 // This package inspects transactions returned by the RPC. It is unrelated to
 // the on-chain Instructions sysvar that programs use to inspect the

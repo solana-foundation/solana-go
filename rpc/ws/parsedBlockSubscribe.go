@@ -39,8 +39,6 @@ type ParsedBlockResult struct {
 // **This subscription is unstable and only available if the validator was started
 // with the `--rpc-pubsub-enable-block-subscription` flag. The format of this
 // subscription may change in the future**
-//
-// It does not support v2 transactions, see [rpc.Client.GetParsedBlockWithOpts].
 func (cl *Client) ParsedBlockSubscribe(
 	filter BlockSubscribeFilter,
 	opts *BlockSubscribeOpts,

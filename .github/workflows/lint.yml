@@ -4,6 +4,8 @@ on:
       - "**.go"
       - "go.mod"
       - "go.sum"
+      - "experimental/go.mod"
+      - "experimental/go.sum"
       - ".golangci.yml"
       - ".github/workflows/lint.yml"
   pull_request:
@@ -11,6 +13,8 @@ on:
       - "**.go"
       - "go.mod"
       - "go.sum"
+      - "experimental/go.mod"
+      - "experimental/go.sum"
       - ".golangci.yml"
       - ".github/workflows/lint.yml"
 name: lint
@@ -33,3 +37,9 @@ jobs:
         with:
           version: v2.11.4
           args: --timeout=10m
+      - name: golangci-lint of the experimental module
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.11.4
+          args: --timeout=10m --path-prefix=
+          working-directory: experimental

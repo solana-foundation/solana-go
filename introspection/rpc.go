@@ -27,9 +27,8 @@ import (
 // (see Walk).
 //
 // Fetch the transaction with the json, base58, base64 or base64+zstd
-// encoding, and set MaxSupportedTransactionVersion to receive v0, v1 and v2
-// transactions. v2 needs base64 or base64+zstd. The jsonParsed encoding is not
-// supported.
+// encoding, and set MaxSupportedTransactionVersion to receive v0 and v1
+// transactions. The jsonParsed encoding is not supported.
 func WalkGetTransactionResult(res *rpc.GetTransactionResult) ([]*Instruction, error) {
 	if res == nil || res.Transaction == nil {
 		return nil, fmt.Errorf("%w: no getTransaction result", ErrUnrecognizedTransaction)
@@ -43,9 +42,6 @@ func WalkGetTransactionResult(res *rpc.GetTransactionResult) ([]*Instruction, er
 	}
 	if tx == nil {
 		return nil, fmt.Errorf("%w: empty getTransaction result", ErrUnrecognizedTransaction)
-	}
-	if res.Version > 1 && res.Transaction.GetBinary() == nil {
-		return nil, fmt.Errorf("%w: %d in JSON, fetch it with the base64 encoding", ErrUnsupportedVersion, res.Version)
 	}
 	return Walk(&tx.Message, res.Meta)
 }
@@ -64,7 +60,7 @@ func WalkTransactionWithMeta(tx *rpc.TransactionWithMeta) ([]*Instruction, error
 	if err := checkVersion(tx.Version); err != nil {
 		return nil, err
 	}
-	decoded, err := decodeTransaction(tx.Transaction, tx.Version)
+	decoded, err := decodeTransaction(tx.Transaction)
 	if err != nil {
 		return nil, err
 	}
@@ -77,13 +73,12 @@ func WalkTransactionWithMeta(tx *rpc.TransactionWithMeta) ([]*Instruction, error
 // Fetch the transactions with full transaction details in the json, base58,
 // base64 or base64+zstd encoding. The jsonParsed encoding returns
 // ErrJSONParsedUnsupported, and other transaction details return
-// ErrUnrecognizedTransaction. v2 transactions need base64 or base64+zstd: the
-// result has no version, so they are not detected in the json encoding.
+// ErrUnrecognizedTransaction.
 func WalkTransactionForAddress(tx *rpc.TransactionForAddress) ([]*Instruction, error) {
 	if tx == nil {
 		return nil, fmt.Errorf("%w: no transaction", ErrUnrecognizedTransaction)
 	}
-	decoded, err := decodeTransaction(tx.Transaction, 0) // the item has no version
+	decoded, err := decodeTransaction(tx.Transaction)
 	if err != nil {
 		return nil, err
 	}
@@ -91,10 +86,10 @@ func WalkTransactionForAddress(tx *rpc.TransactionForAddress) ([]*Instruction, e
 }
 
 // checkVersion accepts the transaction versions of an RPC response that this
-// package supports: legacy, 0 (also the value of a missing version), 1 and 2.
+// package supports: legacy, 0 (also the value of a missing version) and 1.
 func checkVersion(version rpc.TransactionVersion) error {
 	switch version {
-	case rpc.LegacyTransactionVersion, 0, 1, 2:
+	case rpc.LegacyTransactionVersion, 0, 1:
 		return nil
 	default:
 		return fmt.Errorf("%w: %d", ErrUnsupportedVersion, version)
@@ -105,7 +100,7 @@ func checkVersion(version rpc.TransactionVersion) error {
 // getTransactionsForAddress item. rpc.DataBytesOrJSON labels every JSON
 // transaction as jsonParsed: only the message of the json encoding has a
 // header.
-func decodeTransaction(data *rpc.DataBytesOrJSON, version rpc.TransactionVersion) (*solana.Transaction, error) {
+func decodeTransaction(data *rpc.DataBytesOrJSON) (*solana.Transaction, error) {
 	if data == nil {
 		return nil, fmt.Errorf("%w: no transaction, fetch it with full transaction details", ErrUnrecognizedTransaction)
 	}
@@ -121,9 +116,6 @@ func decodeTransaction(data *rpc.DataBytesOrJSON, version rpc.TransactionVersion
 				return nil, ErrJSONParsedUnsupported
 			}
 			return nil, fmt.Errorf("introspection: decode transaction: %w", err)
-		}
-		if version > 1 {
-			return nil, fmt.Errorf("%w: %d in JSON, fetch it with the base64 encoding", ErrUnsupportedVersion, version)
 		}
 	} else if len(data.GetBinary()) == 0 {
 		return nil, fmt.Errorf("%w: empty transaction", ErrUnrecognizedTransaction)

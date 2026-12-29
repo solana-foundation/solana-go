@@ -12,31 +12,57 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package solana
+package txv2
 
 import (
 	"crypto/sha256"
 	"fmt"
 
 	"filippo.io/mldsa"
+	"github.com/gagliardetto/solana-go"
 )
 
-// MLDSA44PrivateKey signs v2 transactions with ML-DSA-44. It is safe for
+// Signer signs a [Transaction] for one address. [Ed25519Signer] and
+// [MLDSA44PrivateKey] implement it.
+type Signer interface {
+	// Address returns the address that the signature is for.
+	Address() solana.PublicKey
+	// Sign signs the bytes that [Transaction.MarshalMessage] returns.
+	Sign(message []byte) (TypedSignature, error)
+}
+
+// Ed25519Signer is a [Signer] with an Ed25519 key.
+type Ed25519Signer solana.PrivateKey
+
+// Address returns the public key, or the zero address when the key is not valid.
+func (k Ed25519Signer) Address() solana.PublicKey {
+	if !solana.PrivateKey(k).IsValid() {
+		return solana.PublicKey{} // PrivateKey.PublicKey panics
+	}
+	return solana.PrivateKey(k).PublicKey()
+}
+
+// Sign signs the message with Ed25519. It fails when the key is not valid.
+func (k Ed25519Signer) Sign(message []byte) (TypedSignature, error) {
+	signature, err := solana.PrivateKey(k).Sign(message)
+	if err != nil {
+		return TypedSignature{}, err
+	}
+	return TypedSignature{Signature: signature[:]}, nil
+}
+
+// MLDSA44PrivateKey is a [Signer] with an ML-DSA-44 key. It is safe for
 // concurrent use. Create it with [NewMLDSA44PrivateKey]; the zero value is not
 // usable.
-//
-// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 type MLDSA44PrivateKey struct {
 	key     func() *mldsa.PrivateKey // a func, because fmt and spew follow a pointer and print the secret
-	address PublicKey
+	address solana.PublicKey
 	bump    uint8
 }
 
 // NewMLDSA44PrivateKey derives a key from a 32-byte secret seed, which must come
 // from crypto/rand. It fails for a seed of another length. The seed is not the
 // seed xi of FIPS 204: as in the Rust SDK, it is hashed first to get xi.
-//
-// Experimental: SIMD-0759 is not final and not active on mainnet, so this can change.
 func NewMLDSA44PrivateKey(seed []byte) (*MLDSA44PrivateKey, error) {
 	if len(seed) != 32 {
 		return nil, fmt.Errorf("an ML-DSA-44 seed has 32 bytes, got %d", len(seed))
@@ -47,7 +73,7 @@ func NewMLDSA44PrivateKey(seed []byte) (*MLDSA44PrivateKey, error) {
 		return nil, fmt.Errorf("unable to derive the ML-DSA-44 key: %w", err)
 	}
 	seeds := typedSignerSeeds(SignatureSchemeMLDSA44, key.PublicKey().Bytes())
-	address, bump, err := FindProgramAddress(seeds, SystemProgramID)
+	address, bump, err := solana.FindProgramAddress(seeds, solana.SystemProgramID)
 	if err != nil {
 		return nil, fmt.Errorf("unable to derive the signer address: %w", err)
 	}
@@ -59,16 +85,16 @@ func NewMLDSA44PrivateKey(seed []byte) (*MLDSA44PrivateKey, error) {
 }
 
 // Address returns the signer address of the key, to use as the fee payer or as
-// an account of a v2 transaction. It is not the ML-DSA-44 public key.
-func (k *MLDSA44PrivateKey) Address() PublicKey {
+// an account of a transaction. It is not the ML-DSA-44 public key.
+func (k *MLDSA44PrivateKey) Address() solana.PublicKey {
 	return k.address
 }
 
-// Sign signs the message bytes of a v2 transaction (Message.MarshalBinary). Pass
-// the result to [Transaction.SetTypedSignature]. Signing is randomized, so two
-// signatures of the same message differ.
+// Sign signs the message with ML-DSA-44. The same message always gives the same
+// signature.
 func (k *MLDSA44PrivateKey) Sign(message []byte) (TypedSignature, error) {
-	signature, err := k.key().Sign(nil, message, &mldsa.Options{Context: string(k.address[:])})
+	// Deterministic, as in the Rust SDK.
+	signature, err := k.key().SignDeterministic(message, &mldsa.Options{Context: string(k.address[:])})
 	if err != nil {
 		return TypedSignature{}, fmt.Errorf("unable to sign with ML-DSA-44: %w", err)
 	}
@@ -78,10 +104,4 @@ func (k *MLDSA44PrivateKey) Sign(message []byte) (TypedSignature, error) {
 		PublicKey: k.key().PublicKey().Bytes(),
 		Signature: signature,
 	}, nil
-}
-
-// typedSignerSeeds returns the program address seeds of a signer, without the bump.
-func typedSignerSeeds(scheme SignatureScheme, publicKey []byte) [][]byte {
-	hash := sha256.Sum256(publicKey)
-	return [][]byte{[]byte("typed-signer"), {byte(scheme)}, hash[:]}
 }

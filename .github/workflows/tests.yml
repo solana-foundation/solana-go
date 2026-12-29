@@ -4,12 +4,16 @@ on:
       - "**.go"
       - "go.mod"
       - "go.sum"
+      - "experimental/go.mod"
+      - "experimental/go.sum"
       - ".github/workflows/tests.yml"
   pull_request:
     paths:
       - "**.go"
       - "go.mod"
       - "go.sum"
+      - "experimental/go.mod"
+      - "experimental/go.sum"
       - ".github/workflows/tests.yml"
 name: tests
 permissions:
@@ -31,3 +35,6 @@ jobs:
         uses: actions/checkout@v4
       - name: Test
         run: go test ./... -race -count=1
+      - name: Test the experimental module
+        run: go test ./... -race -count=1
+        working-directory: experimental

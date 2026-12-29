@@ -33,8 +33,7 @@ type GetTransactionOpts struct {
 	MaxSupportedTransactionVersion *uint64
 }
 
-// GetTransaction returns transaction details for a confirmed transaction. It
-// fails for a JSON transaction above version 1.
+// GetTransaction returns transaction details for a confirmed transaction.
 func (cl *Client) GetTransaction(
 	ctx context.Context,
 	txSig solana.Signature, // transaction signature
@@ -73,9 +72,6 @@ func (cl *Client) GetTransaction(
 	}
 	if out == nil {
 		return nil, ErrNotFound
-	}
-	if out.Version > 1 && out.Transaction != nil && out.Transaction.asParsedTransaction != nil {
-		return nil, jsonVersionError(out.Version)
 	}
 	return
 }
@@ -130,9 +126,7 @@ func (wrap *TransactionResultEnvelope) UnmarshalJSON(data []byte) error {
 	case '{':
 		// It's JSON, most likely.
 		{
-			if err := json.Unmarshal(data, &wrap.asParsedTransaction); err != nil {
-				return fmt.Errorf("cannot decode the JSON transaction (a v2 transaction needs the base64 encoding): %w", err)
-			}
+			return json.Unmarshal(data, &wrap.asParsedTransaction)
 		}
 	default:
 		return fmt.Errorf("unknown kind: %v", data)

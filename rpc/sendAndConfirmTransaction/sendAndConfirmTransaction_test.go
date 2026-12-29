@@ -403,39 +403,6 @@ func TestSend_ReturnsSignatureWhenWaitingFails(t *testing.T) {
 	}
 }
 
-// signAsV2 makes tx a v2 transaction that its fee payer signed, and returns its ID.
-func signAsV2(t *testing.T, tx *solana.Transaction) solana.Signature {
-	t.Helper()
-	_, err := tx.Message.SetVersion(solana.MessageVersionV2)
-	require.NoError(t, err)
-	tx.Signatures = nil
-	require.NoError(t, tx.SetTypedSignature(0, solana.TypedSignature{Signature: testSignature[:]}))
-	id, err := tx.LookupSignature()
-	require.NoError(t, err)
-	return id
-}
-
-// Kit 66fa2db5 signatures-test.ts: "returns the hash of the message as the
-// transaction ID, not the fee payer signature".
-func TestSend_V2TransactionID(t *testing.T) {
-	for _, lt := range lifetimes() {
-		t.Run(lt.name, func(t *testing.T) {
-			f := newFakeRPC()
-			f.on("getSignatureStatuses", signatureStatus("null"))
-			tx := lt.tx(t)
-			id := signAsV2(t, tx)
-			s := &strategies{signature: blockOnContext, lifetime: func(context.Context) error { return lt.ended }}
-
-			sig, err := lt.send(context.Background(), rpc.NewWithCustomRPCClient(f), tx, "", rpc.TransactionOpts{}, s)
-
-			require.ErrorIs(t, err, lt.endedSentinel)
-			require.Equal(t, id, sig)
-			require.Contains(t, s.recorded(), "signature "+id.String()+" finalized")
-			require.Equal(t, []any{[]solana.Signature{id}}, f.callParams("getSignatureStatuses")[0])
-		})
-	}
-}
-
 func TestSend_SendErrorStopsBeforeWaiting(t *testing.T) {
 	for _, lt := range lifetimes() {
 		t.Run(lt.name, func(t *testing.T) {
@@ -469,12 +436,6 @@ func TestSend_ValidatesBeforeSending(t *testing.T) {
 					tx.Signatures = []solana.Signature{{}}
 					return tx
 				}, wantErr: confirmation.ErrFeePayerSignatureMissing},
-				"v2 transaction that does not encode": {tx: func(t *testing.T) *solana.Transaction {
-					tx := lt.tx(t)
-					signAsV2(t, tx)
-					tx.Message.AddressTableLookups = solana.MessageAddressTableLookupSlice{{}}
-					return tx
-				}, want: "address table lookups"},
 				"unknown commitment": {tx: lt.tx, commitment: "recent", want: `unsupported commitment "recent"`},
 			} {
 				t.Run(name, func(t *testing.T) {

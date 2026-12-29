@@ -26,8 +26,8 @@ import (
 type RecentTransactionConfig struct {
 	// Commitment is the level to wait for. Empty means finalized.
 	Commitment rpc.CommitmentType
-	// Transaction is the signed transaction. Its first signature, or for v2 its
-	// transaction ID, identifies it.
+	// Transaction is the signed transaction. Its first signature, the one of
+	// the fee payer, identifies it.
 	Transaction *solana.Transaction
 	// LastValidBlockHeight is the last valid block height of the blockhash of
 	// the transaction, as returned by getLatestBlockhash.
@@ -182,11 +182,14 @@ func WaitForRecentTransactionConfirmationUntilTimeout(ctx context.Context, cfg R
 	)
 }
 
-// feePayerSignature returns the signature that identifies tx, or for v2 its
-// transaction ID. Kit: getSignatureFromTransaction.
+// feePayerSignature returns the first signature of tx, the one of the fee
+// payer. Kit: getSignatureFromTransaction.
 func feePayerSignature(tx *solana.Transaction) (solana.Signature, error) {
 	if tx == nil {
 		return solana.Signature{}, errors.New("confirmation: transaction is nil")
 	}
-	return tx.LookupSignature()
+	if len(tx.Signatures) == 0 || tx.Signatures[0].IsZero() {
+		return solana.Signature{}, ErrFeePayerSignatureMissing
+	}
+	return tx.Signatures[0], nil
 }

@@ -230,35 +230,6 @@ func TestWaiters(t *testing.T) {
 	}
 }
 
-// signAsV2 makes tx a v2 transaction that its fee payer signed, and returns its ID.
-func signAsV2(t *testing.T, tx *solana.Transaction) solana.Signature {
-	t.Helper()
-	_, err := tx.Message.SetVersion(solana.MessageVersionV2)
-	require.NoError(t, err)
-	tx.Signatures = nil
-	require.NoError(t, tx.SetTypedSignature(0, solana.TypedSignature{Signature: testSignature[:]}))
-	id, err := tx.LookupSignature()
-	require.NoError(t, err)
-	return id
-}
-
-// Kit 66fa2db5 signatures-test.ts: "returns the hash of the message as the
-// transaction ID, not the fee payer signature".
-func TestWaiters_V2TransactionID(t *testing.T) {
-	for _, wc := range waiterCases()[:2] { // the last waiter takes a signature
-		t.Run(wc.name, func(t *testing.T) {
-			tx := wc.tx(t)
-			id := signAsV2(t, tx)
-			ctx, in := withInputs(context.Background())
-
-			err := wc.wait(ctx, tx, signatureStrategy(func(context.Context) error { return nil }), blockOnContext)
-
-			require.NoError(t, err)
-			require.Equal(t, []string{id.String() + " confirmed"}, in.signature)
-		})
-	}
-}
-
 func TestWaiters_RejectInvalidConfig(t *testing.T) {
 	ctx := context.Background()
 	signature := signatureStrategy(blockOnContext)
@@ -285,14 +256,6 @@ func TestWaiters_RejectInvalidConfig(t *testing.T) {
 	t.Run("nil transaction", func(t *testing.T) {
 		require.ErrorContains(t, WaitForRecentTransactionConfirmation(ctx, RecentTransactionConfig{}), "transaction is nil")
 		require.ErrorContains(t, WaitForDurableNonceTransactionConfirmation(ctx, DurableNonceTransactionConfig{}), "transaction is nil")
-	})
-
-	t.Run("v2 transaction that does not encode", func(t *testing.T) {
-		tx := signedTransaction(t)
-		signAsV2(t, tx)
-		tx.Message.AddressTableLookups = solana.MessageAddressTableLookupSlice{{}}
-		err := WaitForRecentTransactionConfirmation(ctx, RecentTransactionConfig{Transaction: tx})
-		require.ErrorContains(t, err, "address table lookups")
 	})
 
 	t.Run("transaction without durable nonce", func(t *testing.T) {

@@ -22,7 +22,6 @@ package solana
 //	| addresses | config values | ix headers (u8,u8,u16 LE) | ix payloads
 //
 // Transaction = message || fixed 64-byte signatures (no length prefix).
-// V2 (SIMD-0759) differs in its 0x82 prefix and its typed signatures.
 
 import (
 	"encoding/binary"
@@ -34,8 +33,6 @@ import (
 // messageVersionV1Prefix is the first byte of a V1 message (0x81).
 const messageVersionV1Prefix byte = messageVersionPrefix | 1
 
-const messageVersionV2Prefix byte = messageVersionPrefix | 2
-
 const (
 	// maxV1WireCount is the largest address, instruction, or per-instruction
 	// account count the V1 wire format can encode: each is a single byte.
@@ -44,8 +41,6 @@ const (
 	// maxV1InstructionDataLen is the largest instruction data length the V1
 	// wire format can encode (a u16).
 	maxV1InstructionDataLen = 65535
-	// maxTransactionSizeV2 is the SIMD-0742 size cap, signatures included.
-	maxTransactionSizeV2 = 8192
 )
 
 const (
@@ -219,44 +214,37 @@ func (mx *Message) sizeV1() int {
 	return size
 }
 
-// MarshalV1 encodes the message as v1 (0x81 prefix included); never truncates. It fails for v2.
+// MarshalV1 encodes the message as v1 (0x81 prefix included); never truncates.
 func (mx *Message) MarshalV1() ([]byte, error) {
-	if mx.version == MessageVersionV2 {
-		return nil, fmt.Errorf("cannot encode a v2 message as v1; use MarshalBinary")
-	}
-	return mx.marshalV1(MessageVersionV1)
-}
-
-func (mx *Message) marshalV1(version MessageVersion) ([]byte, error) {
 	if len(mx.AddressTableLookups) > 0 {
-		return nil, fmt.Errorf("v%d messages do not support address table lookups (got %d)", version-1, len(mx.AddressTableLookups))
+		return nil, fmt.Errorf("v1 messages do not support address table lookups (got %d)", len(mx.AddressTableLookups))
 	}
 	if len(mx.AccountKeys) > maxV1WireCount {
-		return nil, fmt.Errorf("v%d message: too many account keys (%d), max %d", version-1, len(mx.AccountKeys), maxV1WireCount)
+		return nil, fmt.Errorf("v1 message: too many account keys (%d), max %d", len(mx.AccountKeys), maxV1WireCount)
 	}
 	if len(mx.Instructions) > maxV1WireCount {
-		return nil, fmt.Errorf("v%d message: too many instructions (%d), max %d", version-1, len(mx.Instructions), maxV1WireCount)
+		return nil, fmt.Errorf("v1 message: too many instructions (%d), max %d", len(mx.Instructions), maxV1WireCount)
 	}
 	for i := range mx.Instructions {
 		ix := &mx.Instructions[i]
 		if ix.ProgramIDIndex > maxV1WireCount {
-			return nil, fmt.Errorf("v%d message: instruction %d: program_id_index %d does not fit in a byte", version-1, i, ix.ProgramIDIndex)
+			return nil, fmt.Errorf("v1 message: instruction %d: program_id_index %d does not fit in a byte", i, ix.ProgramIDIndex)
 		}
 		if len(ix.Accounts) > maxV1WireCount {
-			return nil, fmt.Errorf("v%d message: instruction %d: too many accounts (%d), max %d", version-1, i, len(ix.Accounts), maxV1WireCount)
+			return nil, fmt.Errorf("v1 message: instruction %d: too many accounts (%d), max %d", i, len(ix.Accounts), maxV1WireCount)
 		}
 		if len(ix.Data) > maxV1InstructionDataLen {
-			return nil, fmt.Errorf("v%d message: instruction %d: data too large (%d bytes), max %d", version-1, i, len(ix.Data), maxV1InstructionDataLen)
+			return nil, fmt.Errorf("v1 message: instruction %d: data too large (%d bytes), max %d", i, len(ix.Data), maxV1InstructionDataLen)
 		}
 		for j, idx := range ix.Accounts {
 			if idx > maxV1WireCount {
-				return nil, fmt.Errorf("v%d message: instruction %d: account index %d (%d) does not fit in a byte", version-1, i, j, idx)
+				return nil, fmt.Errorf("v1 message: instruction %d: account index %d (%d) does not fit in a byte", i, j, idx)
 			}
 		}
 	}
 
 	buf := make([]byte, 0, mx.sizeV1())
-	buf = append(buf, messageVersionPrefix|byte(version-1),
+	buf = append(buf, messageVersionV1Prefix,
 		mx.Header.NumRequiredSignatures,
 		mx.Header.NumReadonlySignedAccounts,
 		mx.Header.NumReadonlyUnsignedAccounts,
@@ -299,25 +287,21 @@ func (mx *Message) marshalV1(version MessageVersion) ([]byte, error) {
 
 // UnmarshalV1 decodes a v1 message from the 0x81 prefix; limits are checked by Sanitize.
 func (mx *Message) UnmarshalV1(decoder *bin.Decoder) (err error) {
-	return mx.unmarshalV1(decoder, MessageVersionV1)
-}
-
-func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (err error) {
 	prefix, err := decoder.ReadByte()
 	if err != nil {
 		return fmt.Errorf("failed to read message version prefix: %w", err)
 	}
-	if expected := messageVersionPrefix | byte(version-1); prefix != expected {
-		return fmt.Errorf("invalid v%d message version prefix: expected 0x%02x, got 0x%02x", version-1, expected, prefix)
+	if prefix != messageVersionV1Prefix {
+		return fmt.Errorf("invalid v1 message version prefix: expected 0x%02x, got 0x%02x", messageVersionV1Prefix, prefix)
 	}
-	mx.version = version
+	mx.version = MessageVersionV1
 	mx.AddressTableLookups = nil
 	mx.addressTables = nil
 	mx.resolved = false
 	mx.TransactionConfig = TransactionConfig{}
 
 	if decoder.Remaining() < fixedHeaderSizeV1 {
-		return fmt.Errorf("v%d message: buffer too small: need at least %d bytes for the fixed header, have %d", version-1, fixedHeaderSizeV1, decoder.Remaining())
+		return fmt.Errorf("v1 message: buffer too small: need at least %d bytes for the fixed header, have %d", fixedHeaderSizeV1, decoder.Remaining())
 	}
 	if mx.Header.NumRequiredSignatures, err = decoder.ReadUint8(); err != nil {
 		return fmt.Errorf("unable to decode mx.Header.NumRequiredSignatures: %w", err)
@@ -331,7 +315,7 @@ func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (er
 
 	rawMask, err := decoder.ReadUint32(bin.LE)
 	if err != nil {
-		return fmt.Errorf("unable to decode v%d config mask: %w", version-1, err)
+		return fmt.Errorf("unable to decode v1 config mask: %w", err)
 	}
 	mask := TransactionConfigMask(rawMask)
 	if mask.HasUnknownBits() || mask.HasInvalidPriorityFeeBits() {
@@ -361,7 +345,7 @@ func (mx *Message) unmarshalV1(decoder *bin.Decoder, version MessageVersion) (er
 	}
 
 	if mask.SizeOfConfig() > decoder.Remaining() {
-		return fmt.Errorf("v%d message: buffer too small for config values: need %d bytes, have %d", version-1, mask.SizeOfConfig(), decoder.Remaining())
+		return fmt.Errorf("v1 message: buffer too small for config values: need %d bytes, have %d", mask.SizeOfConfig(), decoder.Remaining())
 	}
 	if mask.HasPriorityFee() {
 		v, err := decoder.ReadUint64(bin.LE)

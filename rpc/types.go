@@ -100,22 +100,12 @@ type TransactionWithMeta struct {
 	Version TransactionVersion `json:"version"`
 }
 
-// jsonVersionError rejects a JSON transaction above v1: the JSON message of a v2
-// transaction has no version, so it would decode as v1.
-func jsonVersionError(version TransactionVersion) error {
-	return fmt.Errorf("cannot decode a version %d transaction from JSON, request it with the base64 encoding and full transaction details", version)
-}
-
-// GetParsedTransaction decodes a JSON transaction. It fails above version 1.
 func (dt TransactionWithMeta) GetParsedTransaction() (*solana.Transaction, error) {
 	if dt.Transaction == nil {
 		return nil, fmt.Errorf("transaction is nil")
 	}
 	if dt.Transaction.rawDataEncoding != solana.EncodingJSONParsed {
 		return nil, fmt.Errorf("data is not in JSONParsed encoding")
-	}
-	if dt.Version > 1 {
-		return nil, jsonVersionError(dt.Version)
 	}
 	var parsedTransaction solana.Transaction
 	if err := json.Unmarshal(dt.Transaction.asJSON, &parsedTransaction); err != nil {
@@ -132,16 +122,12 @@ func (twm TransactionWithMeta) MustGetTransaction() *solana.Transaction {
 	return tx
 }
 
-// GetTransaction decodes the transaction. It fails for JSON above version 1.
 func (twm TransactionWithMeta) GetTransaction() (*solana.Transaction, error) {
 	if twm.Transaction == nil {
 		return nil, fmt.Errorf("transaction is nil")
 	}
 	// EncodingJSON: the RPC returned a JSON object — unmarshal directly.
 	if raw := twm.Transaction.GetRawJSON(); raw != nil {
-		if twm.Version > 1 {
-			return nil, jsonVersionError(twm.Version)
-		}
 		var tx solana.Transaction
 		if err := json.Unmarshal(raw, &tx); err != nil {
 			return nil, err

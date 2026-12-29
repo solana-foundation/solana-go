@@ -269,59 +269,13 @@ func TestWalk_UnrecognizedTransactions(t *testing.T) {
 
 func TestWalk_UnsupportedVersion(t *testing.T) {
 	res := getTransactionResult(t, "swap_v1", "base64")
-	res.Version = 3
+	res.Version = 2
 	_, err := introspection.WalkGetTransactionResult(res)
 	require.ErrorIs(t, err, introspection.ErrUnsupportedVersion)
 
 	var block rpc.TransactionWithMeta
 	require.NoError(t, json.Unmarshal(readFixture(t, "swap_v1", "base64"), &block))
-	block.Version = 3
-	_, err = introspection.WalkTransactionWithMeta(&block)
-	require.ErrorIs(t, err, introspection.ErrUnsupportedVersion)
-}
-
-// Port of anza-xyz/kit 66fa2db5 get-instructions-test.ts "resolves v2 messages
-// the same way as v1 messages".
-func TestWalk_V2MatchesV1(t *testing.T) {
-	payer, program := newKey(), newKey()
-	ix := solana.NewInstruction(program, solana.AccountMetaSlice{solana.Meta(payer).WRITE().SIGNER()}, []byte{1, 2, 3})
-	want := []*introspection.Instruction{{GenericInstruction: *ix}}
-
-	for version, messageVersion := range map[int]solana.MessageVersion{1: solana.MessageVersionV1, 2: solana.MessageVersionV2} {
-		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
-			tx, err := solana.NewTransaction([]solana.Instruction{ix}, solana.Hash{4}, solana.TransactionMessageVersion(messageVersion))
-			require.NoError(t, err)
-			raw := fmt.Appendf(nil, `{"transaction":[%q,"base64"],"version":%d}`, tx.MustToBase64(), version)
-
-			var res rpc.GetTransactionResult
-			require.NoError(t, json.Unmarshal(raw, &res))
-			got, err := introspection.WalkGetTransactionResult(&res)
-			require.NoError(t, err)
-			require.Equal(t, want, got)
-
-			var block rpc.TransactionWithMeta
-			require.NoError(t, json.Unmarshal(raw, &block))
-			got, err = introspection.WalkTransactionWithMeta(&block)
-			require.NoError(t, err)
-			require.Equal(t, want, got)
-		})
-	}
-}
-
-// Port of anza-xyz/kit 66fa2db5 decode-rpc-transaction-test.ts "throws
-// SOLANA_ERROR__TRANSACTION__VERSION_NUMBER_NOT_SUPPORTED for a JSON (v2) response".
-func TestWalk_V2JSONIsRejected(t *testing.T) {
-	raw := fmt.Appendf(nil, `{"transaction":{"message":{"accountKeys":[%q],`+
-		`"header":{"numReadonlySignedAccounts":0,"numReadonlyUnsignedAccounts":0,"numRequiredSignatures":1},`+
-		`"instructions":[],"recentBlockhash":"11111111111111111111111111111111"},"signatures":[]},"version":2}`, newKey())
-
-	var res rpc.GetTransactionResult
-	require.NoError(t, json.Unmarshal(raw, &res))
-	_, err := introspection.WalkGetTransactionResult(&res)
-	require.ErrorIs(t, err, introspection.ErrUnsupportedVersion)
-
-	var block rpc.TransactionWithMeta
-	require.NoError(t, json.Unmarshal(raw, &block))
+	block.Version = 2
 	_, err = introspection.WalkTransactionWithMeta(&block)
 	require.ErrorIs(t, err, introspection.ErrUnsupportedVersion)
 }

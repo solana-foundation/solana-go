@@ -72,7 +72,7 @@ func hashRepeat(b byte) Hash {
 	return h
 }
 
-func mustHex(t testing.TB, s string) []byte {
+func mustHex(t *testing.T, s string) []byte {
 	t.Helper()
 	out, err := hex.DecodeString(s)
 	require.NoError(t, err)
@@ -375,7 +375,7 @@ func TestV1_TransactionTruncationNeverPanics(t *testing.T) {
 
 // Any other high-bit first byte is not a valid transaction (upstream parity).
 func TestV1_InvalidTransactionDiscriminator(t *testing.T) {
-	for _, b := range []byte{0x80, 0x83, 0xFF} {
+	for _, b := range []byte{0x80, 0x82, 0xFF} {
 		_, err := TransactionFromBytes(append([]byte{b}, make([]byte, 200)...))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid transaction discriminator")

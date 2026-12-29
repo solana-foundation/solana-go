@@ -65,9 +65,7 @@ func (cl *Client) SendTransaction(
 //
 // The returned signature is the first signature in the transaction, which is
 // used to identify the transaction (transaction id). This identifier can be
-// easily extracted from the transaction data before submission. For a v2
-// transaction it holds the transaction ID, a hash of the message, in its first
-// 32 bytes.
+// easily extracted from the transaction data before submission.
 func (cl *Client) SendTransactionWithOpts(
 	ctx context.Context,
 	transaction *solana.Transaction,

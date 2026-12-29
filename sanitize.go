@@ -29,8 +29,8 @@ func IsSanitizeError(err error) bool {
 const maxAccountKeys = 256
 
 // V1Limits holds the SIMD-0385 runtime policy limits that Sanitize applies to
-// v1 and v2 messages: the maximum number of required signatures, account
-// addresses, and instructions. Legacy and v0 messages ignore them.
+// v1 messages: the maximum number of required signatures, account addresses,
+// and instructions. Legacy and v0 messages ignore them.
 //
 // These are cluster policy rather than wire-format rules, so they can change
 // behind a feature gate. SIMD-0596 (Draft) would raise MaxAddresses to 96 for
@@ -69,19 +69,19 @@ func DefaultV1Limits() V1Limits {
 }
 
 // Sanitize validates the structural integrity of a Message.
-// V1 and v2 messages are checked against DefaultV1Limits.
+// V1 messages are checked against DefaultV1Limits.
 // Ported from solana-sdk/message legacy.rs, v0/mod.rs sanitize() and v1 validate().
 func (m *Message) Sanitize() error {
 	return m.SanitizeWithV1Limits(DefaultV1Limits())
 }
 
 // SanitizeWithV1Limits is Sanitize with caller-supplied v1 policy limits.
-// The limits apply only to v1 and v2 messages; every other v1 check (wire-format
+// The limits apply only to v1 messages; every other v1 check (wire-format
 // counts, duplicate addresses, heap size, address table lookups, header and
 // index bounds) and all legacy and v0 checks are unchanged.
 func (m *Message) SanitizeWithV1Limits(limits V1Limits) error {
 	switch m.version {
-	case MessageVersionV1, MessageVersionV2:
+	case MessageVersionV1:
 		return m.sanitizeV1(limits)
 	case MessageVersionV0:
 		return m.sanitizeV0()
@@ -168,7 +168,7 @@ func (m *Message) sanitizeV0() error {
 // Ported from solana-sdk message/src/versions/v1/message.rs validate() (+ #699 heap bounds).
 func (m *Message) sanitizeV1(limits V1Limits) error {
 	if len(m.AddressTableLookups) > 0 {
-		return newSanitizeError("v%d messages do not support address table lookups (got %d)", m.version-1, len(m.AddressTableLookups))
+		return newSanitizeError("v1 messages do not support address table lookups (got %d)", len(m.AddressTableLookups))
 	}
 	if int(m.Header.NumRequiredSignatures) > limits.MaxSignatures {
 		return newSanitizeError("too many signatures: required_signatures(%d) > max %d", m.Header.NumRequiredSignatures, limits.MaxSignatures)
@@ -236,9 +236,8 @@ func (m *Message) HasDuplicates() bool {
 
 // Sanitize validates the structural integrity of a Transaction.
 // It checks that the signature count matches the message header and
-// that the message itself is valid. V1 and v2 messages are checked against
-// DefaultV1Limits. A v2 transaction can have at most 8192 bytes; a cluster
-// without SIMD-0742 accepts only 4096.
+// that the message itself is valid. V1 messages are checked against
+// DefaultV1Limits.
 // Ported from solana-sdk/transaction: lib.rs and versioned/mod.rs sanitize().
 func (tx *Transaction) Sanitize() error {
 	return tx.SanitizeWithV1Limits(DefaultV1Limits())
@@ -247,13 +246,7 @@ func (tx *Transaction) Sanitize() error {
 // SanitizeWithV1Limits is Sanitize with caller-supplied v1 policy limits.
 // See Message.SanitizeWithV1Limits.
 func (tx *Transaction) SanitizeWithV1Limits(limits V1Limits) error {
-	if err := tx.checkSignatureFields(); err != nil {
-		return err
-	}
 	numSigs := len(tx.Signatures)
-	if tx.Message.version == MessageVersionV2 {
-		numSigs = len(tx.typedSignatures)
-	}
 	numRequired := int(tx.Message.Header.NumRequiredSignatures)
 	numStaticKeys := len(tx.Message.AccountKeys)
 
@@ -271,19 +264,7 @@ func (tx *Transaction) SanitizeWithV1Limits(limits V1Limits) error {
 		return newSanitizeError("more signatures (%d) than static account keys (%d)", numSigs, numStaticKeys)
 	}
 
-	if err := tx.Message.SanitizeWithV1Limits(limits); err != nil {
-		return err
-	}
-	if tx.Message.version == MessageVersionV2 {
-		size := tx.Message.sizeV1()
-		for _, sig := range tx.typedSignatures {
-			size += len(sig.appendTo(nil))
-		}
-		if size > maxTransactionSizeV2 {
-			return newSanitizeError("v2 transaction: %d bytes, max %d", size, maxTransactionSizeV2)
-		}
-	}
-	return nil
+	return tx.Message.SanitizeWithV1Limits(limits)
 }
 
 // VerifyWithResults verifies each signature independently and returns
@@ -295,11 +276,10 @@ func (tx *Transaction) VerifyWithResults() ([]bool, error) {
 		return nil, err
 	}
 
-	signatures := tx.TypedSignatures()
-	results := make([]bool, len(signatures))
-	for i, sig := range signatures {
+	results := make([]bool, len(tx.Signatures))
+	for i, sig := range tx.Signatures {
 		if i < len(tx.Message.AccountKeys) {
-			results[i] = sig.verify(tx.Message.AccountKeys[i], msg)
+			results[i] = sig.Verify(tx.Message.AccountKeys[i], msg)
 		}
 	}
 	return results, nil

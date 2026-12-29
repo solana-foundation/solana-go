@@ -173,12 +173,12 @@ func TestVersionDetection_PrefixByte(t *testing.T) {
 	}
 }
 
-// Tests that unsupported version numbers (> 2) in versioned messages are rejected.
+// Tests that unsupported version numbers (> 1) in versioned messages are rejected.
 // Ported from solana-sdk/message/src/versions/v0/mod.rs version validation.
 // (0x81 is V1 since SIMD-0385; see TestVersionDetection_V1PrefixByte.)
 func TestVersionDetection_UnsupportedVersion(t *testing.T) {
-	// 0x83 = messageVersionPrefix | 3 -> version 3 (unsupported)
-	buf := []byte{0x83, 1, 0, 0}
+	// 0x82 = messageVersionPrefix | 2 -> version 2 (unsupported)
+	buf := []byte{0x82, 1, 0, 0}
 	buf = append(buf, 1)                   // 1 account key
 	buf = append(buf, make([]byte, 32)...) // account key
 	buf = append(buf, make([]byte, 32)...) // blockhash
