@@ -1129,15 +1129,15 @@ A `v2` branch exists in parallel with `main`. It contains everything on `main` p
 
 **v1 remains the recommended default.** Choose v2 only if you specifically need one of the above.
 
-To use v2 (currently `v2.0.0-rc`, a release candidate):
+To use the latest stable v2 release:
 
 ```
-$ go get github.com/solana-foundation/solana-go/v2@v2.0.0-rc
+$ go get github.com/solana-foundation/solana-go/v2@latest
 ```
 
 Full v2 details, release notes, and migration guide:
 - [v2 branch README](https://github.com/solana-foundation/solana-go/blob/v2/README.md)
-- [v2.0.0-rc release notes](https://github.com/solana-foundation/solana-go/releases/tag/v2.0.0-rc)
+- [Release notes](https://github.com/solana-foundation/solana-go/releases) (v2 releases are tagged `v2.x.y`)
 
 ## Contributing
 
