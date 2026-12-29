@@ -550,7 +550,8 @@ Things to keep in mind:
   and no `ComputeBudget` instructions. Keep the `TransactionMessageVersion`
   option: `TransactionV1Config` alone selects V1.
 - The 4096-byte cap of V1 applies too. An ML-DSA-44 signature takes 3734 bytes of
-  it, so about 360 bytes are left for the message.
+  it, so about 360 bytes are left for the message. SIMD-0742 (a draft) raises the
+  cap to 8192 bytes. `tx.Sanitize` rejects only V2 transactions above 8192 bytes.
 - The transaction ID is a hash of the message, not the first signature.
   `SendTransaction` returns it as a `solana.Signature`; nodes write it as
   `hex.EncodeToString(sig[:32])`. `tx.LookupSignature()` gives that signature

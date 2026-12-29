@@ -575,6 +575,31 @@ func TestV2_NewTransactionAppliesV1Rules(t *testing.T) {
 	}
 }
 
+func TestV2_SanitizeLimitsSize(t *testing.T) {
+	build := func(dataLen int) (*Transaction, int) {
+		ix := NewInstruction(pubkeyRepeat(3), AccountMetaSlice{Meta(v2KitEd25519Signer).SIGNER()}, make([]byte, dataLen))
+		tx, err := NewTransaction([]Instruction{ix}, hashRepeat(4),
+			TransactionPayer(v2KitMLDSASigner),
+			TransactionMessageVersion(MessageVersionV2),
+			TransactionV1Config(TransactionConfig{}.WithPriorityFee(5000)),
+		)
+		require.NoError(t, err)
+		require.NoError(t, tx.SetTypedSignature(0, v2KitMLDSASignature))
+		require.NoError(t, tx.SetTypedSignature(1, v2KitEd25519Signature))
+		return tx, len(mustMarshalTx(t, tx))
+	}
+	_, overhead := build(0)
+
+	tx, size := build(8192 - overhead)
+	require.Equal(t, 8192, size)
+	require.NoError(t, tx.Sanitize())
+
+	tx, _ = build(8193 - overhead)
+	err := tx.Sanitize()
+	require.ErrorContains(t, err, "v2 transaction: 8193 bytes, max 8192")
+	assert.True(t, IsSanitizeError(err))
+}
+
 func TestV2_HandlesLookupsLikeV1(t *testing.T) {
 	msg := Message{version: MessageVersionV2}
 	msg.SetAddressTableLookups(nil)

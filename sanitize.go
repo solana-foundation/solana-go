@@ -237,7 +237,8 @@ func (m *Message) HasDuplicates() bool {
 // Sanitize validates the structural integrity of a Transaction.
 // It checks that the signature count matches the message header and
 // that the message itself is valid. V1 and v2 messages are checked against
-// DefaultV1Limits.
+// DefaultV1Limits. A v2 transaction can have at most 8192 bytes; a cluster
+// without SIMD-0742 accepts only 4096.
 // Ported from solana-sdk/transaction: lib.rs and versioned/mod.rs sanitize().
 func (tx *Transaction) Sanitize() error {
 	return tx.SanitizeWithV1Limits(DefaultV1Limits())
@@ -270,7 +271,19 @@ func (tx *Transaction) SanitizeWithV1Limits(limits V1Limits) error {
 		return newSanitizeError("more signatures (%d) than static account keys (%d)", numSigs, numStaticKeys)
 	}
 
-	return tx.Message.SanitizeWithV1Limits(limits)
+	if err := tx.Message.SanitizeWithV1Limits(limits); err != nil {
+		return err
+	}
+	if tx.Message.version == MessageVersionV2 {
+		size := tx.Message.sizeV1()
+		for _, sig := range tx.typedSignatures {
+			size += len(sig.appendTo(nil))
+		}
+		if size > maxTransactionSizeV2 {
+			return newSanitizeError("v2 transaction: %d bytes, max %d", size, maxTransactionSizeV2)
+		}
+	}
+	return nil
 }
 
 // VerifyWithResults verifies each signature independently and returns

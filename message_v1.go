@@ -44,6 +44,8 @@ const (
 	// maxV1InstructionDataLen is the largest instruction data length the V1
 	// wire format can encode (a u16).
 	maxV1InstructionDataLen = 65535
+	// maxTransactionSizeV2 is the SIMD-0742 size cap, signatures included.
+	maxTransactionSizeV2 = 8192
 )
 
 const (
