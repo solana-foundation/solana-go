@@ -72,7 +72,8 @@ func readVarintU64(dec *bin.Decoder) (uint64, error) {
 //	timestamp:       Option<i64>
 //
 // Offsets are delta-encoded: each offset is saturating_sub(slot, previous_slot)
-// where the initial previous_slot is the root (or u64::MAX if None).
+// where the initial previous_slot is the root, or 0 if the root is None
+// (root.unwrap_or_default() upstream; u64::MAX is only the wire value of root).
 // Lockouts are assumed to be sorted by slot (ascending).
 func marshalCompactVoteStateUpdate(enc *bin.Encoder, u *VoteStateUpdate) error {
 	root := ^uint64(0)
@@ -85,7 +86,10 @@ func marshalCompactVoteStateUpdate(enc *bin.Encoder, u *VoteStateUpdate) error {
 	if err := writeCompactU16Len(enc, len(u.Lockouts)); err != nil {
 		return err
 	}
-	prev := root
+	var prev uint64
+	if u.Root != nil {
+		prev = *u.Root
+	}
 	for _, l := range u.Lockouts {
 		var offset uint64
 		if l.Slot > prev {
@@ -133,7 +137,11 @@ func unmarshalCompactVoteStateUpdate(dec *bin.Decoder, u *VoteStateUpdate) error
 		return err
 	}
 	u.Lockouts = make([]Lockout, count)
-	prev := root
+	// The offsets start from the root, or from 0 when there is no root.
+	var prev uint64
+	if u.Root != nil {
+		prev = *u.Root
+	}
 	for i := range count {
 		offset, err := readVarintU64(dec)
 		if err != nil {

@@ -191,6 +191,47 @@ func TestCompactVoteStateUpdate_NoRoot(t *testing.T) {
 	require.Empty(t, decoded.Lockouts)
 }
 
+// Without a root the lockout offsets start from slot 0, not from the u64::MAX
+// that stands for None on the wire: serde_compact_vote_state_update and
+// serde_tower_sync both seed the scan with root.unwrap_or_default()
+// (anza-xyz/solana-sdk, vote-interface@v4.0.0, src/state/mod.rs).
+func TestCompactVoteStateUpdate_NoRootWithLockouts(t *testing.T) {
+	update := &VoteStateUpdate{
+		Lockouts: []Lockout{
+			{Slot: 5, ConfirmationCount: 2},
+			{Slot: 7, ConfirmationCount: 1},
+		},
+		Root: nil,
+		Hash: hashOf(0xAA),
+	}
+	buf := new(bytes.Buffer)
+	require.NoError(t, marshalCompactVoteStateUpdate(bin.NewBinEncoder(buf), update))
+
+	expected := []byte{
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // root None
+		2,    // short_vec length
+		5, 2, // offset 5 (from slot 0), confirmation 2
+		2, 1, // offset 2, confirmation 1
+	}
+	hash := hashOf(0xAA)
+	expected = append(expected, hash[:]...)
+	expected = append(expected, 0) // timestamp None
+	require.Equal(t, expected, buf.Bytes())
+
+	decoded := new(VoteStateUpdate)
+	require.NoError(t, unmarshalCompactVoteStateUpdate(bin.NewBinDecoder(expected), decoded))
+	require.Nil(t, decoded.Root)
+	require.Equal(t, update.Lockouts, decoded.Lockouts)
+
+	// TowerSync shares the encoding and appends the block id.
+	blockID := hashOf(0xBB)
+	sync := new(TowerSyncUpdate)
+	require.NoError(t, sync.UnmarshalWithDecoder(bin.NewBinDecoder(append(expected, blockID[:]...))))
+	require.Nil(t, sync.Root)
+	require.Equal(t, update.Lockouts, sync.Lockouts)
+	require.Equal(t, blockID, sync.BlockID)
+}
+
 // TestTowerSync_CompactWireFormat verifies that TowerSync's wire format
 // differs from the non-compact VoteStateUpdate wire format (smaller) and
 // that it includes the trailing block_id.
