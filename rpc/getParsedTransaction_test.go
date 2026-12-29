@@ -151,3 +151,33 @@ func TestGetParsedTransactionResult_BinRoundTrip_NilFields(t *testing.T) {
 	assert.Equal(t, want, got)
 	assert.Zero(t, decoder.Remaining())
 }
+
+func TestGetParsedTransactionResult_BinRoundTrip_EmptyMemo(t *testing.T) {
+	var want GetParsedTransactionResult
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"slot": 7,
+		"version": "legacy",
+		"transaction": {
+			"signatures": [],
+			"message": {
+				"accountKeys": [],
+				"recentBlockhash": "6o9C27iJ5rPi7wEpvQu1cFbB1WnRudtsPnbY8GvFWrgR",
+				"instructions": [
+					{
+						"program": "spl-memo",
+						"programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+						"parsed": ""
+					}
+				]
+			}
+		}
+	}`), &want))
+	require.NotNil(t, want.Transaction.Message.Instructions[0].Parsed)
+
+	var buf bytes.Buffer
+	require.NoError(t, want.MarshalWithEncoder(bin.NewBinEncoder(&buf)))
+
+	var got GetParsedTransactionResult
+	require.NoError(t, got.UnmarshalWithDecoder(bin.NewBinDecoder(buf.Bytes())))
+	assert.Equal(t, want, got)
+}

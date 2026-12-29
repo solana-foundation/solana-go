@@ -54,7 +54,8 @@ func (cl *Client) GetParsedTransaction(
 }
 
 func (wrap InstructionInfoEnvelope) MarshalJSON() ([]byte, error) {
-	if wrap.asString != "" {
+	// The parsed value can be an empty string, such as the text of an empty memo.
+	if wrap.asString != "" || wrap.asInstructionInfo == nil {
 		return json.Marshal(wrap.asString)
 	}
 	return json.Marshal(wrap.asInstructionInfo)
