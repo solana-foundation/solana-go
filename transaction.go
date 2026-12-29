@@ -405,13 +405,18 @@ func NewTransaction(instructions []Instruction, recentBlockHash Hash, opts ...Tr
 	} else {
 		uniqAccountsMap = map[PublicKey]uint64{}
 	}
+	// The metas of the instructions belong to the caller, who may reuse them
+	// or share them between goroutines. Merge and promote copies instead. The
+	// backing array never grows, so the pointers into it stay valid.
+	uniqMetas := make([]AccountMeta, 0, len(accounts))
 	uniqAccounts := make([]*AccountMeta, 0, len(accounts))
 	for _, acc := range accounts {
 		if index, found := uniqAccountsMap[acc.PublicKey]; found {
 			uniqAccounts[index].IsWritable = uniqAccounts[index].IsWritable || acc.IsWritable
 			continue
 		}
-		uniqAccounts = append(uniqAccounts, acc)
+		uniqMetas = append(uniqMetas, *acc)
+		uniqAccounts = append(uniqAccounts, &uniqMetas[len(uniqMetas)-1])
 		uniqAccountsMap[acc.PublicKey] = uint64(len(uniqAccounts) - 1)
 	}
 	// Merging can turn a read-only signer into a writable one. The header only
