@@ -1,6 +1,6 @@
 # Solana SDK library for Go
 
-[![GoDoc](https://pkg.go.dev/badge/github.com/solana-foundation/solana-go/v2?status.svg)](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2@v2.4.0?tab=doc)
+[![GoDoc](https://pkg.go.dev/badge/github.com/solana-foundation/solana-go/v2?status.svg)](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2@v2.5.0?tab=doc)
 [![GitHub tag (latest SemVer pre-release)](https://img.shields.io/github/v/tag/solana-foundation/solana-go?include_prereleases&label=release-tag)](https://github.com/solana-foundation/solana-go/releases)
 [![Build Status](https://github.com/solana-foundation/solana-go/workflows/tests/badge.svg?branch=v2)](https://github.com/solana-foundation/solana-go/actions?query=branch%3Av2)
 [![Lint Status](https://github.com/solana-foundation/solana-go/workflows/lint/badge.svg?branch=v2)](https://github.com/solana-foundation/solana-go/actions?query=branch%3Av2+workflow%3Alint)
@@ -78,9 +78,9 @@ More contracts to come.
 
 ## Current development status
 
-The **v1 line** (stable, backward-compatible improvements only) ships from the `main` branch — latest release is [v1.27.0](https://github.com/solana-foundation/solana-go/releases/tag/v1.27.0).
+The **v1 line** (stable, backward-compatible improvements only) ships from the `main` branch — latest release is [v1.28.0](https://github.com/solana-foundation/solana-go/releases/tag/v1.28.0).
 
-The **v2 line** (v1 features + breaking API cleanups) ships from the `v2` branch — latest release is [v2.4.0](https://github.com/solana-foundation/solana-go/releases/tag/v2.4.0). See [Migrating from v1](#migrating-from-v1) below.
+The **v2 line** (v1 features + breaking API cleanups) ships from the `v2` branch — latest release is [v2.5.0](https://github.com/solana-foundation/solana-go/releases/tag/v2.5.0). See [Migrating from v1](#migrating-from-v1) below.
 
 The RPC and WS client implementation is based on the [Solana RPC API documentation](https://solana.com/docs/rpc).
 
@@ -106,7 +106,7 @@ For the **v2 line** (includes breaking changes — see [Migrating from v1](#migr
 
 ```bash
 $ cd my-project
-$ go get github.com/solana-foundation/solana-go/v2@v2.4.0
+$ go get github.com/solana-foundation/solana-go/v2@v2.5.0
 ```
 
 ## Migrating from v1
@@ -129,7 +129,7 @@ One-liner migration:
 ```bash
 find . -type f -name '*.go' -exec sed -i.bak \
   's|github.com/gagliardetto/solana-go|github.com/solana-foundation/solana-go/v2|g' {} +
-go get github.com/solana-foundation/solana-go/v2@v2.4.0
+go get github.com/solana-foundation/solana-go/v2@v2.5.0
 go mod tidy
 ```
 
@@ -1147,14 +1147,14 @@ func main() {
 
 All RPC methods from the [Solana JSON RPC API](https://solana.com/docs/rpc) are supported.
 Each method has a testable example in [`rpc/example_test.go`](rpc/example_test.go) that is rendered on
-[pkg.go.dev](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2@v2.4.0/rpc#pkg-examples).
+[pkg.go.dev](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2@v2.5.0/rpc#pkg-examples).
 
 
 ## WebSocket Subscriptions
 
 All WebSocket subscriptions from the [Solana WebSocket API](https://solana.com/docs/rpc/websocket) are supported.
 Each subscription has a testable example in [`rpc/ws/example_test.go`](rpc/ws/example_test.go) that is rendered on
-[pkg.go.dev](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2@v2.4.0/rpc/ws#pkg-examples).
+[pkg.go.dev](https://pkg.go.dev/github.com/solana-foundation/solana-go/v2@v2.5.0/rpc/ws#pkg-examples).
 
 
 ## Contributing
