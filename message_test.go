@@ -1412,6 +1412,64 @@ func TestMessage_DecodeResetsResolvedLookupsOnReuse(t *testing.T) {
 	}
 }
 
+func TestMessage_MarshalJSONAfterResolvingLookups(t *testing.T) {
+	f := newLookupFixtureV0()
+	wantJSON, err := f.message().MarshalJSON()
+	require.NoError(t, err)
+	wantBinary, err := f.message().MarshalBinary()
+	require.NoError(t, err)
+
+	resolvers := map[string]func(*Message) error{
+		"ResolveLookups": func(mx *Message) error {
+			if err := mx.SetAddressTables(f.tables()); err != nil {
+				return err
+			}
+			return mx.ResolveLookups()
+		},
+		"ResolveLookupsWith": func(mx *Message) error {
+			return mx.ResolveLookupsWith(f.writable, f.readonly)
+		},
+	}
+	for name, resolve := range resolvers {
+		t.Run(name, func(t *testing.T) {
+			msg := f.message()
+			require.NoError(t, resolve(msg))
+
+			gotJSON, err := msg.MarshalJSON()
+			require.NoError(t, err)
+			assert.JSONEq(t, string(wantJSON), string(gotJSON))
+
+			var decoded Message
+			require.NoError(t, decoded.UnmarshalJSON(gotJSON))
+			gotBinary, err := decoded.MarshalBinary()
+			require.NoError(t, err)
+			assert.Equal(t, wantBinary, gotBinary)
+
+			// The decoded message can be resolved again.
+			require.NoError(t, resolve(&decoded))
+			metas, err := decoded.AccountMetaList()
+			require.NoError(t, err)
+			assert.Equal(t, f.wantMetas(), metas)
+
+			// Encoding does not change the message.
+			assert.True(t, msg.IsResolved())
+			metas, err = msg.AccountMetaList()
+			require.NoError(t, err)
+			assert.Equal(t, f.wantMetas(), metas)
+		})
+	}
+}
+
+func TestMessage_MarshalJSONRejectsMissingResolvedKeys(t *testing.T) {
+	f := newLookupFixtureV0()
+	msg := f.message()
+	require.NoError(t, msg.ResolveLookupsWith(f.writable, f.readonly))
+	msg.AccountKeys = msg.AccountKeys[:2]
+
+	_, err := msg.MarshalJSON()
+	require.EqualError(t, err, "resolved message has 2 account keys, fewer than its 4 address table lookups")
+}
+
 func TestMessage_UnmarshalJSONDoesNotWriteIntoPreviousLookups(t *testing.T) {
 	first, second := newLookupFixtureV0().message(), newLookupFixtureV0().message()
 	rawFirst, err := first.MarshalJSON()

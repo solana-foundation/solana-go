@@ -220,6 +220,9 @@ func (mx *Message) NumWritableLookups() int {
 	return mx.AddressTableLookups.NumWritableLookups()
 }
 
+// MarshalJSON implements json.Marshaler.
+// Like the JSON of the RPC, `accountKeys` holds only the static keys, also after
+// the lookups have been resolved.
 func (mx Message) MarshalJSON() ([]byte, error) {
 	if mx.version == MessageVersionLegacy {
 		out := struct {
@@ -253,6 +256,11 @@ func (mx Message) MarshalJSON() ([]byte, error) {
 		return json.Marshal(out)
 	}
 	// Versioned message:
+	if mx.resolved {
+		if err := mx.checkPreconditions(); err != nil {
+			return nil, err
+		}
+	}
 	lookups := mx.AddressTableLookups
 	if lookups == nil {
 		lookups = MessageAddressTableLookupSlice{}
@@ -264,7 +272,7 @@ func (mx Message) MarshalJSON() ([]byte, error) {
 		Instructions        []CompiledInstruction          `json:"instructions"`
 		AddressTableLookups MessageAddressTableLookupSlice `json:"addressTableLookups"`
 	}{
-		AccountKeys:         mx.AccountKeys,
+		AccountKeys:         mx.getStaticKeys(),
 		Header:              mx.Header,
 		RecentBlockhash:     mx.RecentBlockhash,
 		Instructions:        mx.Instructions,
