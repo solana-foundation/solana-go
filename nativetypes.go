@@ -185,8 +185,9 @@ func (p *Signature) UnmarshalJSON(data []byte) (err error) {
 }
 
 // Verify checks that the signature is valid for the given public key and message.
+// It applies the same strict rules as [PublicKey.Verify].
 func (s Signature) Verify(pubkey PublicKey, msg []byte) bool {
-	return voied25519.VerifyWithOptions(pubkey[:], msg, s[:], verifyOptsStdLib)
+	return voied25519.VerifyWithOptions(pubkey[:], msg, s[:], verifyOpts)
 }
 
 func (p Signature) String() string {

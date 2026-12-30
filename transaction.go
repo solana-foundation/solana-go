@@ -20,6 +20,7 @@ package solana
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -881,7 +882,15 @@ func formatMeta(name string, meta *AccountMeta) string {
 
 // VerifySignatures verifies all the signatures in the transaction
 // against the pubkeys of the signers.
+//
+// It fails if the message requires no signatures, as Transaction::verify in the
+// Rust SDK does. It does not check the rest of the message: call
+// [Transaction.Sanitize] as well before trusting a transaction.
 func (tx *Transaction) VerifySignatures() error {
+	if tx.Message.Header.NumRequiredSignatures == 0 {
+		return errors.New("transaction requires no signatures")
+	}
+
 	msg, err := tx.Message.MarshalBinary()
 	if err != nil {
 		return err
