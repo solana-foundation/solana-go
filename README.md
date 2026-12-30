@@ -31,6 +31,7 @@ More contracts to come.
     - [Durable nonce transactions](#durable-nonce-transactions)
   - [Address Lookup Tables](#address-lookup-tables)
   - [V1 Transactions (SIMD-0385)](#v1-transactions-simd-0385)
+  - [V2 transactions (SIMD-0759, experimental)](#v2-transactions-simd-0759-experimental)
   - [Parse/decode an instruction from a transaction](#parsedecode-an-instruction-from-a-transaction)
   - [Inspect all instructions of a confirmed transaction](#inspect-all-instructions-of-a-confirmed-transaction)
   - [Borsh encoding/decoding](#borsh-encodingdecoding)
@@ -460,6 +461,81 @@ Things to keep in mind:
 
 See [rpc/examples/sendTransactionV1](/rpc/examples/sendTransactionV1) and the
 `ExampleNewTransaction_v1` godoc example for complete programs.
+
+
+## V2 transactions (SIMD-0759, experimental)
+
+V2 is the V1 format with typed signatures: a signer can use Ed25519 or ML-DSA-44, a post-quantum scheme.
+[SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0759-typed-transaction-signers.md) is not final and not active on mainnet, so the code is in its own module with v0 versions, and any release can break it.
+It has nothing to do with the `v2` branch of this SDK (see [About v2](#about-v2)).
+
+```bash
+go get github.com/gagliardetto/solana-go/experimental@latest
+```
+
+```go
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+
+	"github.com/gagliardetto/solana-go"
+	"github.com/gagliardetto/solana-go/experimental/txv2"
+	"github.com/gagliardetto/solana-go/rpc"
+)
+
+func main() {
+	ctx := context.Background()
+	client := rpc.New("http://localhost:8899") // a cluster with SIMD-0759 active
+
+	// The seed is the secret: store it to restore the key later.
+	seed := make([]byte, 32)
+	if _, err := rand.Read(seed); err != nil {
+		panic(err)
+	}
+	payer, err := txv2.NewMLDSA44PrivateKey(seed) // fund payer.Address() first
+	if err != nil {
+		panic(err)
+	}
+	cosigner := txv2.Ed25519Signer(solana.NewWallet().PrivateKey)
+
+	recent, err := client.GetLatestBlockhash(ctx, rpc.CommitmentFinalized)
+	if err != nil {
+		panic(err)
+	}
+	tx, err := txv2.NewTransaction(
+		[]solana.Instruction{
+			solana.NewInstruction(solana.MemoProgramID, solana.AccountMetaSlice{
+				solana.Meta(cosigner.Address()).SIGNER(),
+			}, []byte("hello")),
+		},
+		recent.Value.Blockhash,
+		solana.TransactionPayer(payer.Address()),
+		solana.TransactionV1Config(solana.TransactionConfig{}.
+			WithComputeUnitLimit(50_000).
+			WithLoadedAccountsDataSizeLimit(1<<20)),
+	)
+	if err != nil {
+		panic(err)
+	}
+	if err := tx.Sign(payer, cosigner); err != nil {
+		panic(err)
+	}
+	id, err := txv2.SendTransaction(ctx, client, tx, rpc.TransactionOpts{})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(id)
+}
+```
+
+- Set both limits: an unset one is 0, and the transaction fails.
+- Fetch with `solana.EncodingBase64` and `MaxSupportedTransactionVersion: rpc.NewTransactionVersion(2)`, then decode
+  `GetBinary()` with `txv2.TransactionFromBytes`.
+- Find the transaction, or wait for it, with `id.Signature()` in place of its signature.
+- One ML-DSA-44 signature leaves about 360 bytes for the message under the 4096-byte cap.
 
 
 ## Parse/decode an instruction from a transaction
