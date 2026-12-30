@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.28.0](https://github.com/solana-foundation/solana-go/compare/v1.27.0...v1.28.0) (2026-12-30)
+
+
+### Features
+
+* **rpc:** add mainnet cluster endpoints ([#546](https://github.com/solana-foundation/solana-go/issues/546)) ([c79a23a](https://github.com/solana-foundation/solana-go/commit/c79a23a41f22d7546efe9d6ad51c0952806fa209))
+* **token-2022:** add permissioned burns and send the authority on initialize ([#554](https://github.com/solana-foundation/solana-go/issues/554)) ([45a24ae](https://github.com/solana-foundation/solana-go/commit/45a24ae8882f53a02a1604318951b8b2467001ed))
+
+
+### Bug Fixes
+
+* **deps:** bump klauspost/compress to v1.20.2 (GO-2026-6865) ([#538](https://github.com/solana-foundation/solana-go/issues/538)) ([577fe29](https://github.com/solana-foundation/solana-go/commit/577fe29b6b233c289957e0ae2f27f66f80a4115b))
+* **message:** reset lookup state when decoding into a reused message ([#549](https://github.com/solana-foundation/solana-go/issues/549)) ([fa7be6a](https://github.com/solana-foundation/solana-go/commit/fa7be6a530f8bb7bc509c75d9003360f622b4d46))
+* **rpc:** avoid the public mainnet 403 on Go 1.26+ TLS defaults ([#545](https://github.com/solana-foundation/solana-go/issues/545)) ([0534432](https://github.com/solana-foundation/solana-go/commit/053443252b4ae702508a41adcfa806db37c24f6c))
+* **rpc:** decode parsed inner instructions in simulateTransaction ([#553](https://github.com/solana-foundation/solana-go/issues/553)) ([b21fae4](https://github.com/solana-foundation/solana-go/commit/b21fae4be43a3fcf2ebb3d9c33b39a3ff57c1fbf))
+* **rpc:** preserve parsed block transaction versions ([#551](https://github.com/solana-foundation/solana-go/issues/551)) ([a59ec5c](https://github.com/solana-foundation/solana-go/commit/a59ec5c310fb3fc366471ff7e99b066046c704be))
+* **transaction:** stop NewTransaction from changing the caller's account metas ([#548](https://github.com/solana-foundation/solana-go/issues/548)) ([c87379a](https://github.com/solana-foundation/solana-go/commit/c87379a7599c7c6ccb246b587df2b2e888dcc3b4))
+* verify signatures with the same rules as the Rust SDK ([#560](https://github.com/solana-foundation/solana-go/issues/560)) ([e3b1cf3](https://github.com/solana-foundation/solana-go/commit/e3b1cf31180e1e62c04a1ba4059a786358336ff8))
+* **vote:** encode the commission kind as u32 ([#550](https://github.com/solana-foundation/solana-go/issues/550)) ([1b8b385](https://github.com/solana-foundation/solana-go/commit/1b8b3852b2a15bf085912f1707a880840a649489))
+* **vote:** start compact lockout offsets from slot 0 when there is no root ([#555](https://github.com/solana-foundation/solana-go/issues/555)) ([a289c7b](https://github.com/solana-foundation/solana-go/commit/a289c7b6c6ab0c9a88a9dc521f620b9af4f1d3f4))
+* **ws:** keep the err message on dead slot updates ([#547](https://github.com/solana-foundation/solana-go/issues/547)) ([9336b70](https://github.com/solana-foundation/solana-go/commit/9336b705362448975b3b69e572676dac572b82ac))
+
+
+### Performance Improvements
+
+* **base58:** optimize decoding of variable-length input with 64-bit limbs ([#540](https://github.com/solana-foundation/solana-go/issues/540)) ([4f34c4d](https://github.com/solana-foundation/solana-go/commit/4f34c4daa22a71a1a7976431342e0d5b1f2706b1))
+
 ## [1.27.0](https://github.com/solana-foundation/solana-go/compare/v1.26.0...v1.27.0) (2026-12-03)
 
 
