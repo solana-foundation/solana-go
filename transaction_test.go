@@ -1014,3 +1014,21 @@ func TestTransaction_NilCounts(t *testing.T) {
 	assert.Equal(t, -1, countReadonlyAccounts(nil))
 	assert.Equal(t, -1, countWriteableAccounts(nil))
 }
+
+// Transaction::verify in the Rust SDK (anza-xyz/solana-sdk, transaction crate)
+// rejects a message that requires no signatures in sanitize(), so
+// VerifySignatures does too.
+func TestVerifySignatures_NoRequiredSignatures(t *testing.T) {
+	feePayer := NewWallet().PublicKey()
+	unsigned := &Transaction{Message: Message{
+		AccountKeys:     PublicKeySlice{feePayer, SystemProgramID},
+		RecentBlockhash: Hash{1, 2, 3},
+	}}
+	data, err := unsigned.MarshalBinary()
+	require.NoError(t, err)
+	tx, err := TransactionFromBytes(data)
+	require.NoError(t, err)
+	require.Empty(t, tx.Signatures)
+
+	require.EqualError(t, tx.VerifySignatures(), "transaction requires no signatures")
+}

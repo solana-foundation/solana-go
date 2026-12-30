@@ -154,13 +154,21 @@ func (k PrivateKey) PublicKey() PublicKey {
 // PK is a convenience alias for PublicKey
 type PK = PublicKey
 
-// done to keep verify the same as stdlib crypto/ed25519
-var verifyOptsStdLib = &voied25519.Options{
-	Verify: voied25519.VerifyOptionsStdLib,
+// verifyOpts applies the Ed25519 rules of Signature::verify in the Rust SDK
+// (anza-xyz/solana-sdk, signature crate), which are those of ed25519-dalek's
+// verify_strict: the cofactorless equation, with small-order A and R rejected.
+var verifyOpts = &voied25519.Options{
+	Verify: &voied25519.VerifyOptions{
+		AllowNonCanonicalA: true,
+		CofactorlessVerify: true,
+	},
 }
 
+// Verify reports whether signature is a valid Ed25519 signature of message by p.
+// It applies the strict rules of the Rust SDK, so it rejects small-order public keys
+// and small-order R values.
 func (p PublicKey) Verify(message []byte, signature Signature) bool {
-	return voied25519.VerifyWithOptions(p[:], message, signature[:], verifyOptsStdLib)
+	return voied25519.VerifyWithOptions(p[:], message, signature[:], verifyOpts)
 }
 
 type PublicKey [PublicKeyLength]byte
