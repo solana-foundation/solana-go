@@ -33,6 +33,8 @@ type RecoverNested struct {
 	NestedMint solana.PublicKey `bin:"-" borsh_skip:"true"`
 	// The mint of the owner ATA.
 	OwnerMint solana.PublicKey `bin:"-" borsh_skip:"true"`
+	// The token program of both mints. The zero value means solana.TokenProgramID.
+	TokenProgram solana.PublicKey `bin:"-" borsh_skip:"true"`
 
 	// [0] = [WRITE] NestedAssociatedTokenAccount
 	// ··········· Nested associated token account, must be owned by [3]
@@ -59,7 +61,9 @@ type RecoverNested struct {
 
 // NewRecoverNestedInstructionBuilder creates a new `RecoverNested` instruction builder.
 func NewRecoverNestedInstructionBuilder() *RecoverNested {
-	return &RecoverNested{}
+	return &RecoverNested{
+		TokenProgram: solana.TokenProgramID,
+	}
 }
 
 func (inst *RecoverNested) SetWallet(wallet solana.PublicKey) *RecoverNested {
@@ -77,6 +81,13 @@ func (inst *RecoverNested) SetOwnerMint(ownerMint solana.PublicKey) *RecoverNest
 	return inst
 }
 
+// SetTokenProgram sets the token program that owns both mints.
+// The default is solana.TokenProgramID.
+func (inst *RecoverNested) SetTokenProgram(tokenProgram solana.PublicKey) *RecoverNested {
+	inst.TokenProgram = tokenProgram
+	return inst
+}
+
 func (inst *RecoverNested) SetAccounts(accounts []*solana.AccountMeta) error {
 	inst.AccountMetaSlice = accounts
 	if len(accounts) < 7 {
@@ -85,26 +96,35 @@ func (inst *RecoverNested) SetAccounts(accounts []*solana.AccountMeta) error {
 	inst.NestedMint = accounts[1].PublicKey
 	inst.OwnerMint = accounts[4].PublicKey
 	inst.Wallet = accounts[5].PublicKey
+	inst.TokenProgram = accounts[6].PublicKey
 	return nil
 }
 
 func (inst RecoverNested) Build() *Instruction {
+	tokenProgram := inst.TokenProgram
+	if tokenProgram.IsZero() {
+		tokenProgram = solana.TokenProgramID
+	}
+
 	// Derive the owner ATA (wallet's ATA for the owner mint).
-	ownerATA, _, _ := solana.FindAssociatedTokenAddress(
+	ownerATA, _, _ := solana.FindAssociatedTokenAddressWithProgram(
 		inst.Wallet,
 		inst.OwnerMint,
+		tokenProgram,
 	)
 
 	// Derive the wallet's ATA for the nested mint (destination).
-	walletATA, _, _ := solana.FindAssociatedTokenAddress(
+	walletATA, _, _ := solana.FindAssociatedTokenAddressWithProgram(
 		inst.Wallet,
 		inst.NestedMint,
+		tokenProgram,
 	)
 
 	// Derive the nested ATA (the ATA owned by the owner ATA).
-	nestedATA, _, _ := solana.FindAssociatedTokenAddress(
+	nestedATA, _, _ := solana.FindAssociatedTokenAddressWithProgram(
 		ownerATA,
 		inst.NestedMint,
+		tokenProgram,
 	)
 
 	keys := []*solana.AccountMeta{
@@ -139,7 +159,7 @@ func (inst RecoverNested) Build() *Instruction {
 			IsWritable: true,
 		},
 		{
-			PublicKey:  solana.TokenProgramID,
+			PublicKey:  tokenProgram,
 			IsSigner:   false,
 			IsWritable: false,
 		},
@@ -173,16 +193,22 @@ func (inst *RecoverNested) Validate() error {
 	if inst.OwnerMint.IsZero() {
 		return errors.New("owner mint not set")
 	}
-	_, _, err := solana.FindAssociatedTokenAddress(
+	tokenProgram := inst.TokenProgram
+	if tokenProgram.IsZero() {
+		tokenProgram = solana.TokenProgramID
+	}
+	_, _, err := solana.FindAssociatedTokenAddressWithProgram(
 		inst.Wallet,
 		inst.OwnerMint,
+		tokenProgram,
 	)
 	if err != nil {
 		return fmt.Errorf("error while FindAssociatedTokenAddress for owner: %w", err)
 	}
-	_, _, err = solana.FindAssociatedTokenAddress(
+	_, _, err = solana.FindAssociatedTokenAddressWithProgram(
 		inst.Wallet,
 		inst.NestedMint,
+		tokenProgram,
 	)
 	if err != nil {
 		return fmt.Errorf("error while FindAssociatedTokenAddress for nested: %w", err)
