@@ -22,6 +22,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"slices"
 
 	bin "github.com/gagliardetto/binary"
 	"github.com/gagliardetto/solana-go"
@@ -443,7 +444,8 @@ func (wrap *DataBytesOrJSON) UnmarshalJSON(data []byte) error {
 		// TODO: is it always JSON???
 		{
 			// Store raw bytes, and unmarshal on request.
-			wrap.asJSON = data
+			// The caller may reuse data after UnmarshalJSON returns.
+			wrap.asJSON = slices.Clone(data)
 			wrap.rawDataEncoding = solana.EncodingJSONParsed
 		}
 	default:
