@@ -15,11 +15,13 @@
 package rpc
 
 import (
+	encjson "encoding/json"
 	"testing"
 
 	"github.com/gagliardetto/solana-go"
 	stdjson "github.com/goccy/go-json"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBlockRewardDeactivatedStake(t *testing.T) {
@@ -140,6 +142,19 @@ func TestData_DataBytesOrJSONFromBytes(t *testing.T) {
 	dataBytesOrJSON := DataBytesOrJSONFromBytes(in)
 	out := dataBytesOrJSON.GetBinary()
 	assert.Equal(t, in, out)
+}
+
+// encoding/json hands UnmarshalJSON a slice of the caller's buffer, which the
+// caller is free to reuse, as bufio.Scanner does between lines.
+func TestData_DataBytesOrJSONDoesNotKeepInput(t *testing.T) {
+	const in = `{"signatures":["abc"]}`
+	buf := []byte(in)
+
+	var data DataBytesOrJSON
+	require.NoError(t, encjson.Unmarshal(buf, &data))
+	clear(buf)
+
+	assert.Equal(t, in, string(data.GetRawJSON()))
 }
 
 // TestParsedTransactionMeta_Decode guards issue #284: the jsonParsed
