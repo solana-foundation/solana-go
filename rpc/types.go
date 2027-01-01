@@ -620,12 +620,21 @@ type ParsedMessageAccount struct {
 	PublicKey solana.PublicKey `json:"pubkey"`
 	Signer    bool             `json:"signer"`
 	Writable  bool             `json:"writable"`
+
+	// Source is [AccountKeySourceTransaction] for a key listed in the message
+	// and [AccountKeySourceLookupTable] for a key loaded from an address lookup
+	// table. Nil when the RPC node does not report it.
+	Source *AccountKeySource `json:"source,omitempty"`
 }
 
 type ParsedMessage struct {
 	AccountKeys     []ParsedMessageAccount `json:"accountKeys"`
 	Instructions    []*ParsedInstruction   `json:"instructions"`
 	RecentBlockHash string                 `json:"recentBlockhash"`
+
+	// AddressTableLookups lists the lookup tables and table indexes that a v0
+	// transaction loads accounts from. Nil for legacy and v1 transactions.
+	AddressTableLookups solana.MessageAddressTableLookupSlice `json:"addressTableLookups,omitempty"`
 
 	// Inline compute budget configuration; only present for v1 (SIMD-0385)
 	// transactions.

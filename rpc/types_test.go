@@ -20,6 +20,7 @@ import (
 	"github.com/gagliardetto/solana-go"
 	stdjson "github.com/goccy/go-json"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBlockRewardDeactivatedStake(t *testing.T) {
@@ -201,4 +202,66 @@ func TestParsedTransactionMeta_Decode(t *testing.T) {
 	if assert.NotNil(t, got.ComputeUnitsConsumed) {
 		assert.Equal(t, uint64(150), *got.ComputeUnitsConsumed)
 	}
+}
+
+// A jsonParsed v0 message from mainnet transaction
+// b9bgVrcSudrMBPhjVCecSrpiMbHrg88ggJSBtW6qKZmRehrEn1f7BixpjLRoifK5G6yCUGPXotqLZtdzFtZKpWj,
+// trimmed to two static and two loaded accounts.
+func TestParsedMessage_AddressTableLookups(t *testing.T) {
+	in := `{
+		"accountKeys": [
+			{"pubkey":"AZE573PPHiGwqSiD6ut8KuAHbvvgpfvT7LyaZDGyo9WF","signer":true,"writable":true,"source":"transaction"},
+			{"pubkey":"ComputeBudget111111111111111111111111111111","signer":false,"writable":false,"source":"transaction"},
+			{"pubkey":"6rVkF4HSgy1jrnC3HogfRgPHrq4CtLg5f11URpsC4i9D","signer":false,"writable":true,"source":"lookupTable"},
+			{"pubkey":"6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P","signer":false,"writable":false,"source":"lookupTable"}
+		],
+		"recentBlockhash": "7kAwwCcFbMRExeNG6qSjVX8dxVruNAvSmwbcrVgtHY7i",
+		"instructions": [],
+		"addressTableLookups": [
+			{"accountKey":"hbxuLjAxa1AK4QVJX7jkQoaaJuiZF2VobYzJjJhszoe","writableIndexes":[55],"readonlyIndexes":[13]}
+		]
+	}`
+
+	var msg ParsedMessage
+	require.NoError(t, stdjson.Unmarshal([]byte(in), &msg))
+
+	require.Len(t, msg.AccountKeys, 4)
+	for i, want := range []AccountKeySource{
+		AccountKeySourceTransaction,
+		AccountKeySourceTransaction,
+		AccountKeySourceLookupTable,
+		AccountKeySourceLookupTable,
+	} {
+		require.NotNil(t, msg.AccountKeys[i].Source, "account %d", i)
+		assert.Equal(t, want, *msg.AccountKeys[i].Source, "account %d", i)
+	}
+	assert.Equal(t, solana.MessageAddressTableLookupSlice{{
+		AccountKey:      solana.MustPublicKeyFromBase58("hbxuLjAxa1AK4QVJX7jkQoaaJuiZF2VobYzJjJhszoe"),
+		WritableIndexes: solana.Uint8SliceAsNum{55},
+		ReadonlyIndexes: solana.Uint8SliceAsNum{13},
+	}}, msg.AddressTableLookups)
+
+	// Encoding the message again gives back what the node sent.
+	out, err := stdjson.Marshal(msg)
+	require.NoError(t, err)
+	assert.JSONEq(t, in, string(out))
+}
+
+// A reply without the two fields must not grow them when encoded again.
+func TestParsedMessage_NoAddressTableLookups(t *testing.T) {
+	in := `{
+		"accountKeys": [{"pubkey":"AZE573PPHiGwqSiD6ut8KuAHbvvgpfvT7LyaZDGyo9WF","signer":true,"writable":true}],
+		"recentBlockhash": "7kAwwCcFbMRExeNG6qSjVX8dxVruNAvSmwbcrVgtHY7i",
+		"instructions": []
+	}`
+
+	var msg ParsedMessage
+	require.NoError(t, stdjson.Unmarshal([]byte(in), &msg))
+	require.Len(t, msg.AccountKeys, 1)
+	assert.Nil(t, msg.AccountKeys[0].Source)
+	assert.Nil(t, msg.AddressTableLookups)
+
+	out, err := stdjson.Marshal(msg)
+	require.NoError(t, err)
+	assert.JSONEq(t, in, string(out))
 }
